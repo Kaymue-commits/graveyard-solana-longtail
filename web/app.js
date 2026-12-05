@@ -1,4 +1,4 @@
-import { checkWallet, isAddress, phantomAddress } from "./wallet.js";
+import { checkWallet, checkToken, isAddress, phantomAddress } from "./wallet.js";
 
 const $ = (s) => document.querySelector(s);
 const pct = (x, d = 1) => (x == null ? "n/a" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`);
@@ -58,7 +58,7 @@ function renderHeader(R) {
     [R.grid.length.toLocaleString(), "strategy settings replayed"],
   ];
   $("#kpis").innerHTML = k.map(([b, t]) => `<div class="kpi"><b>${b}</b><span>${t}</span></div>`).join("");
-  $("#provenance").textContent = `Launches from ${day(c.first_created)} to ${day(c.last_created)} (UTC) · data source: ${R.source} · built ${new Date(R.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  $("#provenance").textContent = `Launches from ${day(c.first_created)} to ${day(c.last_created)} (UTC) · data source: ${R.source} · collector gaps (ticks that may have missed pools): ${R.collector_gaps ?? 0} · built ${new Date(R.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 function renderCohort(R) {
@@ -152,26 +152,28 @@ function renderMethod(R) {
 
 // ---------- wallet ----------
 const out = () => $("#wallet-out");
-async function runWallet(addr) {
+async function runWallet(addr, mode = "wallet", size = 1000) {
   if (!isAddress(addr)) return (out().textContent = "That does not look like a Solana address.");
-  const btn = $("#wallet-form button[type=submit]");
-  btn.disabled = true;
+  const btns = document.querySelectorAll("#wallet button, #token-form button");
+  btns.forEach((b) => (b.disabled = true));
   try {
-    const { rows, tokens } = await checkWallet(addr, (m) => (out().textContent = m));
+    const say = (m) => (out().textContent = m);
+    const { rows, tokens, truncated } = mode === "token" ? await checkToken(addr, size, say) : await checkWallet(addr, say);
     if (!rows.length) return (out().textContent = `No SPL tokens besides SOL and USDC/USDT found (${tokens} token accounts).`);
     const tot = rows.reduce((s, r) => s + r.usd, 0);
     const bad = rows.filter((r) => r.level === "danger" || r.level === "unknown").reduce((s, r) => s + r.usd, 0);
     out().innerHTML = `<div class="stats"><div class="stat"><b>${usd(tot)}</b><span>priced token value (excl. SOL, USDC, USDT)</span></div><div class="stat"><b class="${bad ? "neg" : "pos"}">${usd(bad)}</b><span>in positions that are hard to exit</span></div></div>
       <div class="tablewrap"><table><tr><th>Token</th><th>Value</th><th>Best pool liquidity</th><th>Position / half-pool</th><th>Cost to exit all</th><th></th></tr>
       ${rows.map((r) => `<tr><td>${esc(r.symbol)}</td><td>${usd(r.usd)}</td><td>${r.reserve ? usd(r.reserve) : "no pool"}</td><td>${isFinite(r.share) ? pct0(r.share, 1) : "n/a"}</td><td>${r.level === "unknown" ? "n/a" : pct0(r.cost, 1)}</td><td><span class="badge ${r.level === "unknown" ? "warn" : r.level}">${r.level === "ok" ? "can exit" : r.level === "warn" ? "costly" : r.level === "danger" ? "trapped risk" : "no price"}</span></td></tr>`).join("")}</table></div>
-      <p class="muted small">Read-only. Same cost model as the backtester. Pool data: CoinGecko API / GeckoTerminal. A "costly" or "trapped risk" flag is a liquidity estimate, not a verdict on the token.</p>`;
+      ${truncated ? `<p class="muted small">This wallet holds ${tokens} token accounts; the 120 largest raw balances were checked.</p>` : ""}<p class="muted small">Read-only. Same cost model as the backtester. Pool data: CoinGecko API / GeckoTerminal. A "costly" or "trapped risk" flag is a liquidity estimate, not a verdict on the token.</p>`;
   } catch (e) {
     out().textContent = "Could not check: " + e.message;
   } finally {
-    btn.disabled = false;
+    btns.forEach((b) => (b.disabled = false));
   }
 }
 $("#wallet-form").addEventListener("submit", (e) => { e.preventDefault(); runWallet($("#addr").value.trim()); });
+$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); runWallet($("#mint").value.trim(), "token", Math.max(1, +$("#size").value || 1000)); });
 $("#phantom").addEventListener("click", async () => {
   try { const a = await phantomAddress(); $("#addr").value = a; runWallet(a); } catch (e) { out().textContent = e.message; }
 });

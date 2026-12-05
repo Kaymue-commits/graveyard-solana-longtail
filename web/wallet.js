@@ -12,6 +12,8 @@ const STABLE_OR_MAJOR = new Set([
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
 ]);
 
+export const MAX_TOKENS = 120;   // keep within the public rate limit; the biggest raw balances are checked first
+
 export const isAddress = (s) => BASE58.test((s || "").trim());
 
 async function rpc(method, params) {
@@ -47,9 +49,7 @@ async function gt(path) {
   throw new Error("Rate limited by the public API, try again in a minute.");
 }
 
-export async function checkWallet(owner, onProgress = () => {}) {
-  onProgress("Reading token balances from Solana…");
-  const bal = await tokenBalances(owner.trim());
+async function priceHoldings(bal, onProgress, fixedUsd = null) {
   const mints = [...bal.keys()].filter((m) => !STABLE_OR_MAJOR.has(m));
   const rows = [];
   for (let i = 0; i < mints.length; i += 30) {
@@ -60,8 +60,7 @@ export async function checkWallet(owner, onProgress = () => {}) {
     for (const t of j.data || []) {
       const a = t.attributes;
       const price = parseFloat(a.price_usd);
-      const amount = bal.get(a.address);
-      const usd = price > 0 ? price * amount : 0;
+      const usd = fixedUsd ?? (price > 0 ? price * bal.get(a.address) : 0);
       const top = (t.relationships?.top_pools?.data || []).map((x) => pools.get(x.id)).filter(Boolean)[0];
       const reserve = top ? parseFloat(top.attributes.reserve_in_usd) : 0;
       const dex = top?.relationships?.dex?.data?.id;
@@ -72,7 +71,20 @@ export async function checkWallet(owner, onProgress = () => {}) {
     for (const m of chunk) if (!seen.has(m)) rows.push({ mint: m, symbol: m.slice(0, 4) + "…", usd: 0, reserve: 0, cost: 1, share: Infinity, level: "unknown" });
   }
   rows.sort((a, b) => b.usd - a.usd);
-  return { rows, tokens: bal.size };
+  return rows;
+}
+
+export async function checkWallet(owner, onProgress = () => {}) {
+  onProgress("Reading token balances from Solana…");
+  const all = await tokenBalances(owner.trim());
+  const top = new Map([...all.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_TOKENS));
+  return { rows: await priceHoldings(top, onProgress), tokens: all.size, truncated: all.size > top.size };
+}
+
+// "If I held $X of this token, what would it cost to get out?"
+export async function checkToken(mint, sizeUsd, onProgress = () => {}) {
+  const rows = await priceHoldings(new Map([[mint.trim(), 1]]), onProgress, sizeUsd);
+  return { rows, tokens: 1 };
 }
 
 export async function phantomAddress() {

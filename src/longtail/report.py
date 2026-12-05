@@ -149,6 +149,7 @@ def build(db_path: str, now: int | None = None, grid: dict = GRID) -> dict:
                 if r[ix["mean_surv"]] is not None and r[ix["n_surv"]] >= 20 and r[ix["n"]] >= 30]
     return {
         "generated_at": now, "source": get_meta(con, "source", "unknown"),
+        "collector_gaps": con.execute("SELECT count(*) FROM meta WHERE k LIKE 'gap:%'").fetchone()[0],
         "pools_with_candles": len(pools), "survivors": sum(1 for p in pools if is_survivor(p)),
         "survivor_rule": f"reserve at {SURVIVOR_MARK} >= ${SURVIVOR_MIN_RESERVE:,.0f}",
         "split": {"fraction_in_sample": SPLIT},

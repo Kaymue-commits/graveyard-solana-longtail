@@ -62,9 +62,11 @@ INSERT_SNAP = "INSERT OR IGNORE INTO snaps VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
 def discover(client: CoinGeckoClient, con, max_pages: int = 10, now: int | None = None) -> int:
     now = now or int(time.time())
     new = 0
+    reached_known = False
     for page in range(1, max_pages + 1):
         items = client.new_pools(page)
         if not items:
+            reached_known = True   # nothing older to read
             break
         known = 0
         for it in items:
@@ -83,7 +85,12 @@ def discover(client: CoinGeckoClient, con, max_pages: int = 10, now: int | None 
             new += 1
         con.commit()
         if known == len(items):
+            reached_known = True
             break
+    if not reached_known and con.execute("SELECT count(*) FROM pools").fetchone()[0] > new:
+        # every page was unseen: pools created between ticks may have been missed. Record it, report it.
+        con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"gap:{now}", str(new)))
+        con.commit()
     return new
 
 

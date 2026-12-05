@@ -61,6 +61,11 @@
         <button type="submit">Check exit liquidity</button>
         <button type="button" id="phantom" class="ghost">Connect Phantom</button>
       </form>
+      <form id="token-form" class="walletform" style="margin-top:10px">
+        <input id="mint" placeholder="…or a token mint address, to price an exit">
+        <input id="size" type="number" min="1" value="1000" style="flex:0 0 120px;min-width:100px" aria-label="Position size in USD">
+        <button type="submit" class="ghost">Price a $ exit</button>
+      </form>
       <div id="wallet-out" class="walletout muted">Nothing checked yet.</div>
     </div>
   </section>
