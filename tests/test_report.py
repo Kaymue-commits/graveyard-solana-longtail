@@ -60,3 +60,16 @@ def test_survivor_rule(tmp_path):
     con = seed_db(db, n=10)
     pools = load_pools(con)
     assert any(is_survivor(p) for p in pools) and not all(is_survivor(p) for p in pools)
+
+
+def test_export_roundtrip_rebuilds_same_grid(tmp_path):
+    from longtail.export import export, unpack
+    db = str(tmp_path / "t.db"); seed_db(db, n=40)
+    st = export(db, str(tmp_path / "snap.db"))
+    assert st["pools"] == 40 and st["ohlcv"] > 1000 and st["gz_bytes"] > 0
+    unpack(str(tmp_path / "snap.db.gz"), str(tmp_path / "snap_u.db"))
+    small = {"entry_age_h": [1], "min_reserve": [3000], "ret_floor": [None], "tp": [None], "sl": [None],
+             "hold_h": [24], "size_usd": [100], "safety": ["none"]}
+    a = build(db, now=1_000_000 + 200 * H, grid=small)["grid"]
+    b = build(str(tmp_path / "snap_u.db"), now=1_000_000 + 200 * H, grid=small)["grid"]
+    assert a == b

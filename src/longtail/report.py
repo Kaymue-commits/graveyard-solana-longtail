@@ -166,8 +166,10 @@ if __name__ == "__main__":
     from .config import load_config
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="web/data/results.json")
+    ap.add_argument("--db", default=None, help="SQLite file (default: LT_DB / data/longtail.db)")
+    ap.add_argument("--now", type=int, default=None, help="evaluation time, unix s (default: now)")
     a = ap.parse_args()
-    res = build(load_config().db_path)
+    res = build(a.db or load_config().db_path, now=a.now)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, separators=(",", ":")))
     print("wrote", a.out, "grid rows", len(res["grid"]), "pools", res["pools_with_candles"])
