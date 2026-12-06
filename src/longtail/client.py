@@ -28,7 +28,7 @@ class CoinGeckoClient:
         self._last = 0.0
         self.calls = 0
 
-    def get(self, path: str, params: dict | None = None, retries: int = 6) -> Any:
+    def get(self, path: str, params: dict | None = None, retries: int = 4) -> Any:
         url = self.cfg.base_url + path
         for attempt in range(retries):
             wait = self.cfg.min_interval - (time.monotonic() - self._last)
@@ -45,7 +45,7 @@ class CoinGeckoClient:
                 return r.json()
             if r.status_code == 429 or r.status_code >= 500:
                 ra = r.headers.get("retry-after")
-                time.sleep(float(ra) if ra and ra.isdigit() else min(90, 10 * 2 ** attempt))
+                time.sleep(float(ra) if ra and ra.isdigit() else min(120, 20 * 2 ** attempt))
                 continue
             if r.status_code == 404:
                 return None

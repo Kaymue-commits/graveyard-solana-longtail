@@ -94,7 +94,7 @@ def discover(client: CoinGeckoClient, con, max_pages: int = 10, now: int | None 
     return new
 
 
-def revisit(client: CoinGeckoClient, con, now: int | None = None, max_calls: int = 15) -> int:
+def revisit(client: CoinGeckoClient, con, now: int | None = None, max_calls: int = 3) -> int:
     now = now or int(time.time())
     done = 0
     for mark, secs in MARKS.items():
@@ -140,7 +140,7 @@ def info_row(pool_id: str, now: int, created: int, a: dict | None) -> tuple:
             1 if a.get("twitter_handle") else 0, len(a.get("websites") or []))
 
 
-def token_infos(client: CoinGeckoClient, con, now: int | None = None, max_calls: int = 40) -> int:
+def token_infos(client: CoinGeckoClient, con, now: int | None = None, max_calls: int = 4) -> int:
     """Point-in-time token safety facts (mint/freeze authority, holder concentration), taken at ~1h of age."""
     now = now or int(time.time())
     rows = con.execute(
@@ -156,7 +156,7 @@ def token_infos(client: CoinGeckoClient, con, now: int | None = None, max_calls:
     return len(rows)
 
 
-def run_loop(interval: int = 240) -> None:
+def run_loop(interval: int = 60) -> None:
     client = CoinGeckoClient()
     con = connect(client.cfg.db_path)
     set_meta(con, "source", client.cfg.source_label)
@@ -176,7 +176,7 @@ def run_loop(interval: int = 240) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--interval", type=int, default=240)
+    ap.add_argument("--interval", type=int, default=60)
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
     if a.once:
