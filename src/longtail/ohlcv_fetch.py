@@ -4,23 +4,27 @@ from __future__ import annotations
 import argparse
 import time
 
-from .client import CoinGeckoClient
+from .client import ApiError, CoinGeckoClient
 from .store import connect
 
 TF = "m15"
 
 
 def pending(con, min_age_s: int, now: int, limit: int):
+    """Pools old enough to evaluate whose candles were never fetched, or were fetched
+    before the pool reached min_age (e.g. an early validation run) and must be refreshed."""
     return con.execute(
         """SELECT id, address FROM pools p
            WHERE tracked=1 AND created_at + ? <= ?
-             AND NOT EXISTS (SELECT 1 FROM ohlcv o WHERE o.pool_id=p.id AND o.tf=?)
-             AND NOT EXISTS (SELECT 1 FROM meta m WHERE m.k='nocandle:'||p.id)
-           ORDER BY created_at LIMIT ?""", (min_age_s, now, TF, limit)).fetchall()
+             AND COALESCE((SELECT CAST(v AS INTEGER) FROM meta m WHERE m.k='candlefetch:'||p.id), 0)
+                 < p.created_at + ?
+           ORDER BY created_at LIMIT ?""", (min_age_s, now, min_age_s, limit)).fetchall()
 
 
 def fetch_pool(client: CoinGeckoClient, con, pool_id: str, address: str) -> int:
     rows = client.ohlcv(address, "minute", 15, 1000)
+    con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                (f"candlefetch:{pool_id}", str(int(time.time()))))
     if not rows:
         con.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (f"nocandle:{pool_id}", "1"))
     else:
@@ -37,13 +41,19 @@ def run(min_age_h: float = 96, batch: int = 200, loop: bool = False, sleep_s: in
     while True:
         now = int(time.time())
         todo = pending(con, int(min_age_h * 3600), now, batch)
-        n = 0
+        n = failed = 0
         for r in todo:
-            n += fetch_pool(client, con, r["id"], r["address"])
-        print(time.strftime("%F %T"), f"pools={len(todo)} candles={n} calls={client.calls}", flush=True)
+            try:
+                n += fetch_pool(client, con, r["id"], r["address"])
+            except ApiError as e:  # rate limited: leave it pending for the next pass
+                failed += 1
+                print(time.strftime("%F %T"), "skip", r["id"], e.status, flush=True)
+                time.sleep(30)
+        print(time.strftime("%F %T"), f"pools={len(todo)} failed={failed} candles={n} "
+              f"calls={client.calls}", flush=True)
         if not loop:
             return
-        if not todo:
+        if not todo or failed == len(todo):
             time.sleep(sleep_s)
 
 
