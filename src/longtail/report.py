@@ -106,6 +106,7 @@ def run_grid(pools: list[PoolData], now: int, grid: dict = GRID, min_n: int = 1)
     surv = [p for p in pools if is_survivor(p)]
     is_p = [p for p in pools if p.created < cut]
     oos_p = [p for p in pools if p.created >= cut]
+    sv_ids = {p.id for p in surv}
     cache: dict = {}
     rows = []
     for s in iter_grid(grid):
@@ -113,10 +114,9 @@ def run_grid(pools: list[PoolData], now: int, grid: dict = GRID, min_n: int = 1)
         if len(full) < min_n:
             continue
         st = summarize(full, s.size_usd)
-        st_is = summarize([t for t in full if t["created"] < cut], s.size_usd)
-        st_oos = summarize([t for t in full if t["created"] >= cut], s.size_usd)
-        sv_ids = {p.id for p in surv}
-        st_sv = summarize([t for t in full if t["id"] in sv_ids], s.size_usd)
+        st_is = summarize([t for t in full if t["created"] < cut], s.size_usd, ci=False)
+        st_oos = summarize([t for t in full if t["created"] >= cut], s.size_usd, ci=False)
+        st_sv = summarize([t for t in full if t["id"] in sv_ids], s.size_usd, ci=False)
         rows.append([s.entry_age_h, s.min_reserve, s.ret_floor, s.tp, s.sl, s.hold_h, s.size_usd, s.safety,
                      st["n"], st["mean"], st["median"], st["win"], st["p5"], st["rug"],
                      st["ci_lo"], st["ci_hi"], st["pnl_usd"], st["max_dd_usd"],

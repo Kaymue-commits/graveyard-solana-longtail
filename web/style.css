@@ -47,3 +47,5 @@ button:disabled{opacity:.5;cursor:wait}
 .foot{padding:30px 20px 60px;color:var(--muted);font-size:13px}
 svg text{fill:var(--muted);font-size:11px}svg .val{fill:var(--text)}
 .empty{padding:30px;text-align:center;color:var(--muted)}
+section{scroll-margin-top:64px}
+body.rec{padding-bottom:90px}

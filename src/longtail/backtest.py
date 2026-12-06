@@ -169,7 +169,7 @@ def run_strategy(pools: list[PoolData], s: Strategy, now: int, cache: dict | Non
     return out
 
 
-def summarize(trades: list[dict], size_usd: float, seed: int = 7) -> dict:
+def summarize(trades: list[dict], size_usd: float, seed: int = 7, ci: bool = True) -> dict:
     n = len(trades)
     if n == 0:
         return {"n": 0}
@@ -177,7 +177,7 @@ def summarize(trades: list[dict], size_usd: float, seed: int = 7) -> dict:
     mean = sum(r) / n
     q = lambda f: r[min(n - 1, int(f * n))]
     rng = random.Random(seed)
-    boots = sorted(sum(rng.choice(r) for _ in range(n)) / n for _ in range(300)) if n >= 10 else []
+    boots = sorted(sum(rng.choice(r) for _ in range(n)) / n for _ in range(300)) if (ci and n >= 10) else []
     # equity curve in launch order, equal size, for max drawdown
     eq, peak, mdd = 0.0, 0.0, 0.0
     for t in sorted(trades, key=lambda t: t["created"]):
