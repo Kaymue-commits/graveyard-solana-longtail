@@ -18,6 +18,9 @@
 - Bugs fixed: (a) one 429 aborted the whole candle run -> now skip pool, sleep 30s, retry next pass; (b) pools fetched early (validation) were never refetched -> meta `candlefetch:<pool>` timestamp; a pool is pending until fetched after created_at+min_age. Tests: tests/test_ohlcv_fetch.py (36 py tests pass).
 - To check at final: token info top10_pct averages ~90% (pump.fun bonding curve / pool account likely counted as a holder), so `renounced_top10` and the "Top-10 > 30%" risk factor may be near-empty or meaningless. Consider excluding the pool/curve account or relabeling before publishing. risk_factors needs 24h snaps (n=0 until then, expected).
 
+## Routine checks
+- 2026-12-07 09:52 Beijing: ltcollect + ltcandles alive; pools 27491 (from 3413 on 12-06 10:00), tracked 5010, snapshots 41458, token infos 1307; no COINGECKO_API_KEY yet; intermittent 429s still, collector recovers. Candles idle until ~12-10 07:40 (expected).
+
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.
 
