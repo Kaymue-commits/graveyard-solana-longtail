@@ -20,6 +20,7 @@
 
 ## Routine checks
 - 2026-12-07 09:52 Beijing: ltcollect + ltcandles alive; pools 27491 (from 3413 on 12-06 10:00), tracked 5010, snapshots 41458, token infos 1307; no COINGECKO_API_KEY yet; intermittent 429s still, collector recovers. Candles idle until ~12-10 07:40 (expected).
+- 2026-12-08 09:48 Beijing: ltcollect + ltcandles alive; pools 48267, tracked 8674, snapshots 76835, token infos 2194, ohlcv rows 86 (validation only); no COINGECKO_API_KEY; intermittent 429s, collector recovers. Candles idle until ~12-10 07:40 (expected).
 
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.
