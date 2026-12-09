@@ -17,6 +17,7 @@ import statistics
 from dataclasses import dataclass, field
 from itertools import product
 
+from .collector import mark_for_age
 from .costs import buy_cost_frac, fee_for, sell_cost_frac
 
 CANDLE_S = 900
@@ -132,9 +133,12 @@ def safety_ok(p: PoolData, s: Strategy) -> bool:
 
 def entry_ok(p: PoolData, s: Strategy):
     """Point-in-time entry test. Returns (ok, reserve_at_entry)."""
-    snap = p.snaps.get(MARK_BY_HOURS.get(s.entry_age_h, ""))
+    mark = MARK_BY_HOURS.get(s.entry_age_h, "")
+    snap = p.snaps.get(mark)
     if not snap or snap["missing"]:
         return False, 0.0
+    if mark_for_age(snap["age_s"]) != mark:
+        return False, 0.0   # snapshot taken outside this mark's window (late capture): not point-in-time
     res = snap["reserve_usd"] or 0.0
     if res < s.min_reserve or (snap["vol_h1"] or 0.0) < s.min_vol_h1:
         return False, res

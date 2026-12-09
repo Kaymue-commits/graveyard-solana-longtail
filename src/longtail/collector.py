@@ -8,7 +8,7 @@ import hashlib
 import time
 
 from .client import CoinGeckoClient
-from .store import connect, set_meta
+from .store import connect, set_meta, get_meta
 
 MARKS = {"disc": 0, "1h": 3600, "3h": 10800, "6h": 21600, "12h": 43200,
          "24h": 86400, "48h": 172800, "72h": 259200, "168h": 604800}
@@ -94,32 +94,85 @@ def discover(client: CoinGeckoClient, con, max_pages: int = 10, now: int | None 
     return new
 
 
+# A snapshot stored under mark M is only point-in-time for M if it was taken before the next
+# mark is due. Found 2026-12-09: revisit served marks oldest-first, so the 24h/48h/72h marks
+# starved (24h-mark snapshots were taken at pool age 69-71h). Each mark now only accepts pools
+# inside its own window [M, next M), and the call budget is shared by weighted round robin.
+SERVE_ORDER = ["72h", "24h", "48h", "12h", "72h", "6h", "24h", "3h", "48h", "1h", "168h"]
+
+
+def mark_windows() -> list[tuple[str, int, int]]:
+    """[(mark, start_s, end_s)] in ascending age; the last mark's window ends 72h after it starts."""
+    ms = [(m, s) for m, s in MARKS.items() if m != "disc"]
+    out = []
+    for i, (m, s) in enumerate(ms):
+        end = ms[i + 1][1] if i + 1 < len(ms) else s + 72 * 3600
+        out.append((m, s, end))
+    return out
+
+
+def mark_for_age(age_s: int) -> str | None:
+    for m, s, e in mark_windows():
+        if s <= age_s < e:
+            return m
+    return None
+
+
+def _pending(con, mark: str, start: int, end: int, now: int, limit: int):
+    return con.execute(
+        """SELECT p.id, p.address, p.created_at FROM pools p
+           WHERE p.tracked=1 AND p.created_at + ? <= ? AND p.created_at + ? > ?
+             AND NOT EXISTS (SELECT 1 FROM snaps s WHERE s.pool_id=p.id AND s.mark=?)
+           ORDER BY p.created_at DESC LIMIT ?""", (start, now, end, now, mark, limit)).fetchall()
+
+
 def revisit(client: CoinGeckoClient, con, now: int | None = None, max_calls: int = 3) -> int:
+    """Snapshot tracked pools at fixed ages. Only pools inside a mark's window [mark, next mark)
+    are snapshotted for it, so a stored mark is never a much later observation. The budget of
+    max_calls requests is shared across marks by weighted round robin (cursor kept in meta)."""
+    fixed_now = now is not None
     now = now or int(time.time())
+    wins = {m: (s, e) for m, s, e in mark_windows()}
+    try:
+        cursor = int(get_meta(con, "revisit_cursor", "0") or 0)
+    except (TypeError, ValueError):
+        cursor = 0
+    queues: dict[str, list] = {}
     done = 0
-    for mark, secs in MARKS.items():
-        if mark == "disc":
+    idle = 0
+    while max_calls > 0 and idle < len(SERVE_ORDER):
+        mark = SERVE_ORDER[cursor % len(SERVE_ORDER)]
+        cursor += 1
+        start, end = wins[mark]
+        q = queues.get(mark)
+        if not q:
+            q = queues[mark] = list(_pending(con, mark, start, end, now, 30 * max_calls))
+        if not q:
+            idle += 1
             continue
-        rows = con.execute(
-            """SELECT p.id, p.address, p.created_at FROM pools p
-               WHERE p.tracked=1 AND p.created_at + ? <= ?
-                 AND NOT EXISTS (SELECT 1 FROM snaps s WHERE s.pool_id=p.id AND s.mark=?)
-               ORDER BY p.created_at LIMIT ?""", (secs, now, mark, max_calls * 30)).fetchall()
-        for i in range(0, len(rows), 30):
-            if max_calls <= 0:
-                return done
-            chunk = rows[i:i + 30]
+        idle = 0
+        chunk, queues[mark] = q[:30], q[30:]
+        try:
             got = {x["id"]: x["attributes"] for x in client.pools_multi([r["address"] for r in chunk])}
-            max_calls -= 1
-            now2 = int(time.time())
-            for r in chunk:
-                con.execute(INSERT_SNAP, snap_row(r["id"], mark, now2, r["created_at"], got.get(r["id"])))
-                done += 1
-            con.commit()
+        except Exception:
+            set_meta(con, "revisit_cursor", str(cursor))
+            raise
+        max_calls -= 1
+        now2 = now if fixed_now else int(time.time())
+        for r in chunk:
+            # label by the window the observation actually falls in (a slow retry can cross a boundary)
+            label = mark_for_age(now2 - r["created_at"])
+            if label is None:
+                continue
+            con.execute(INSERT_SNAP, snap_row(r["id"], label, now2, r["created_at"], got.get(r["id"])))
+            done += 1
+        con.commit()
+    set_meta(con, "revisit_cursor", str(cursor))
     return done
 
 
 INFO_MARK_S = 3600
+INFO_MAX_AGE_S = 24 * 3600 + 1800   # = latest entry age (24h) + INFO_LAG_S: older pools can never pass the point-in-time safety check, so skip them
 
 
 def _num(x):
@@ -147,7 +200,8 @@ def token_infos(client: CoinGeckoClient, con, now: int | None = None, max_calls:
         """SELECT p.id, p.base_token, p.created_at FROM pools p
            WHERE p.tracked=1 AND p.created_at + ? <= ?
              AND NOT EXISTS (SELECT 1 FROM tokinfo t WHERE t.pool_id=p.id)
-           ORDER BY p.created_at LIMIT ?""", (INFO_MARK_S, now, max_calls)).fetchall()
+             AND p.created_at + ? > ?
+           ORDER BY p.created_at DESC LIMIT ?""", (INFO_MARK_S, now, INFO_MAX_AGE_S, now, max_calls)).fetchall()
     for r in rows:
         a = client.token_info(r["base_token"]) if r["base_token"] else None
         con.execute("INSERT OR IGNORE INTO tokinfo VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

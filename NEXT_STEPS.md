@@ -1,4 +1,4 @@
-# NEXT_STEPS (progress survives interruption). Updated 2026-12-06 10:05 Beijing
+# NEXT_STEPS (progress survives interruption). Updated 2026-12-09 10:06 Beijing
 
 ## State
 - Repo: https://github.com/Kaymue-commits/graveyard-solana-longtail (public, main). Local: /workspace/quant-bounty/projects/longtail
@@ -21,6 +21,16 @@
 ## Routine checks
 - 2026-12-07 09:52 Beijing: ltcollect + ltcandles alive; pools 27491 (from 3413 on 12-06 10:00), tracked 5010, snapshots 41458, token infos 1307; no COINGECKO_API_KEY yet; intermittent 429s still, collector recovers. Candles idle until ~12-10 07:40 (expected).
 - 2026-12-08 09:48 Beijing: ltcollect + ltcandles alive; pools 48267, tracked 8674, snapshots 76835, token infos 2194, ohlcv rows 86 (validation only); no COINGECKO_API_KEY; intermittent 429s, collector recovers. Candles idle until ~12-10 07:40 (expected).
+
+- 2026-12-09 10:06 Beijing: ltcollect + ltcandles alive; pools 63616 (from 48267 on 12-08 09:48), tracked 11372, snaps 106192, token infos 2986, ohlcv rows 86 (validation only, 25 pools); no COINGECKO_API_KEY (.env absent). Gap records (meta `gap:*`): 44 total, 8 since the 12-08 check (12-08 10:01, 12:46, 22:44, 22:58; 12-09 03:56, 05:17, 07:56, 08:10). Candles idle; first tracked pool reaches 96h at 12-10 07:38.
+  - BUG FOUND + FIXED: `revisit` served marks oldest-first with 3 calls/tick, so long marks starved. Before the fix: 24h-mark snaps 390, all taken at pool age 68.8-71.1h (none inside 24-48h); 48h 0; 72h 0. Entry filter (`entry_ok`) and cohort survival read snapshots by mark label, so those late 24h snaps would have been look-ahead.
+  - Fix (collector): each mark only accepts pools inside its window [mark, next mark) (168h window = 168-240h); within a mark, freshest pools first (closest to the mark age); call budget shared by weighted round robin `SERVE_ORDER` (72h x2, 24h x2, 48h x2, 12h, 6h, 3h, 1h, 168h), cursor in meta `revisit_cursor`; the stored label is the window the observation actually falls in. Collector restarted 09:58 and 10:01 (plus 10:06 for the token-info change).
+  - Fix (analysis): `entry_ok`, cohort survival and risk factors (24h) ignore snapshots taken outside the mark's window; `is_survivor` requires the 72h snap inside 72-168h.
+  - After fix (snaps written 10:01-10:06): 1h age 1.04-1.09h, 3h 3.01-3.07h, 24h 24.01-24.27h (n=60), 48h 48.02-48.09h (n=30), 72h 72.01-72.09h (n=30). Totals now: 24h 479 (89 in window), 48h 61, 72h 90.
+  - Cost: pools that leave a mark's window without a snapshot stay missing for that mark (honest missing, not a late value). Throughput is limited by public-API 429s (~19-28 successful pools/multi calls per hour over the last 24h), so 24h/48h coverage will be partial.
+  - Token info had the same oldest-first problem: 2988 records, only 115 captured at <=1.5h of age (usable for the 1h-entry safety check), backlog 8194. Fix: `token_infos` now takes freshest pools first and skips pools older than 24.5h (= latest entry age 24h + INFO_LAG_S 30 min). Restarted 10:06. New records 10:06-10:10: 6, all at age 1.07-1.11h.
+  - At 10:10: pools 63726, tracked 11387, snaps 106479, token infos 2994. Snaps in their own window: 24h 119 of 509, 48h 121 of 121, 72h 120 of 120.
+  - Tests: 39 py pass + node exitcost tests pass.
 
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.

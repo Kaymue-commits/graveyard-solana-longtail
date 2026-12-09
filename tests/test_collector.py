@@ -71,3 +71,57 @@ def test_token_infos_only_after_one_hour(tmp_path):
     assert token_infos(Fake([]), con, now=created + 600) == 0
     assert token_infos(Fake([]), con, now=created + 3700) == 1
     assert con.execute("SELECT top10_pct FROM tokinfo").fetchone()[0] == 25.5
+
+
+def _mk(con, pid, created, tracked=1):
+    con.execute("INSERT INTO pools VALUES (?,?,?,?,?,?,?,?,?)",
+                (f"solana_{pid}", pid, None, None, "pump-fun", pid, created, created, tracked))
+    con.commit()
+
+
+def test_mark_for_age_windows():
+    from longtail.collector import mark_for_age
+    H = 3600
+    assert mark_for_age(30 * 60) is None
+    assert mark_for_age(1 * H) == "1h" and mark_for_age(3 * H - 1) == "1h"
+    assert mark_for_age(3 * H) == "3h"
+    assert mark_for_age(24 * H) == "24h" and mark_for_age(47 * H) == "24h"
+    assert mark_for_age(70 * H) == "48h"
+    assert mark_for_age(72 * H) == "72h"
+    assert mark_for_age(300 * H) is None
+
+
+class Counting(Fake):
+    def __init__(self):
+        super().__init__([])
+        self.batches = []
+    def pools_multi(self, addrs):
+        self.batches.append(list(addrs))
+        return super().pools_multi(addrs)
+
+
+def test_revisit_skips_stale_marks_and_serves_72h(tmp_path):
+    con = connect(str(tmp_path / "c.db"))
+    H = 3600
+    now = NOW
+    # 40 pools aged 70h: stale for 24h (window 24-48h), inside 48h window (48-72h)
+    for i in range(40):
+        _mk(con, f"A{i}", now - 70 * H)
+    # 40 pools aged 73h: inside 72h window
+    for i in range(40):
+        _mk(con, f"B{i}", now - 73 * H)
+    c = Counting()
+    revisit(c, con, now=now, max_calls=3)
+    marks = dict(con.execute("SELECT mark, count(*) FROM snaps GROUP BY mark").fetchall())
+    assert marks.get("24h", 0) == 0
+    assert marks.get("72h", 0) > 0
+    assert marks.get("48h", 0) > 0
+
+
+def test_revisit_round_robin_cursor_persists(tmp_path):
+    from longtail.store import get_meta
+    con = connect(str(tmp_path / "c.db"))
+    _mk(con, "X", NOW - 2 * 3600)
+    revisit(Fake([]), con, now=NOW, max_calls=1)
+    assert int(get_meta(con, "revisit_cursor")) > 0
+    assert con.execute("SELECT count(*) FROM snaps WHERE mark='1h'").fetchone()[0] == 1

@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from .backtest import GRID, PoolData, Strategy, iter_grid, run_strategy, summarize
-from .collector import MARKS
+from .collector import MARKS, mark_for_age, mark_windows
 from .costs import DEX_FEE, DEFAULT_FEE, NETWORK_FEE_USD
 from .store import connect, get_meta
 
@@ -35,6 +35,8 @@ def load_pools(con) -> list[PoolData]:
 
 def is_survivor(p: PoolData) -> bool:
     s = p.snaps.get(SURVIVOR_MARK)
+    if s and mark_for_age(s["age_s"]) != SURVIVOR_MARK:
+        return False     # captured outside the 72h window: not a 72h observation
     return bool(s and not s["missing"] and (s["reserve_usd"] or 0) >= SURVIVOR_MIN_RESERVE)
 
 
@@ -47,6 +49,7 @@ def cohort_stats(con) -> dict:
     edges = [0, 100, 1000, 3000, 10000, 30000, 100000, 1e12]
     hist = [sum(1 for x in disc if lo <= x < hi) for lo, hi in zip(edges, edges[1:])]
     survival = []
+    win = {m: (a, b) for m, a, b in mark_windows()}
     for mark in MARKS:
         if mark == "disc":
             continue
@@ -54,7 +57,8 @@ def cohort_stats(con) -> dict:
             """SELECT s.missing, s.reserve_usd, d.reserve_usd FROM snaps s
                JOIN snaps d ON d.pool_id=s.pool_id AND d.mark='disc'
                JOIN pools p ON p.id=s.pool_id AND p.tracked=1
-               WHERE s.mark=? AND d.reserve_usd >= 3000""", (mark,)).fetchall()
+               WHERE s.mark=? AND s.age_s >= ? AND s.age_s < ? AND d.reserve_usd >= 3000""",
+            (mark, win[mark][0], win[mark][1])).fetchall()
         if not rows:
             continue
         n = len(rows)
@@ -73,7 +77,8 @@ def risk_factors(con) -> list[dict]:
         """SELECT i.mint_authority, i.freeze_authority, i.top10_pct, s.missing, s.reserve_usd, d.reserve_usd
            FROM tokinfo i JOIN snaps s ON s.pool_id=i.pool_id AND s.mark='24h'
            JOIN snaps d ON d.pool_id=i.pool_id AND d.mark='disc'
-           WHERE i.found=1 AND d.reserve_usd >= 3000""").fetchall()
+           WHERE i.found=1 AND d.reserve_usd >= 3000
+             AND s.age_s >= 86400 AND s.age_s < 172800""").fetchall()
     def drained(r):
         return bool(r[3]) or (r[4] or 0) < 0.1 * r[5]
     groups = {
