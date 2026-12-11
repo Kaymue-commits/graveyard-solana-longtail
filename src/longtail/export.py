@@ -1,4 +1,4 @@
-"""Export a compact, shareable dataset snapshot (tracked pools only) so anyone can rebuild results.json."""
+"""Export a compact, shareable dataset snapshot so anyone can rebuild results.json without an API key."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +11,7 @@ from .store import SCHEMA
 
 
 def export(src: str, dst: str, cutoff: int | None = None) -> dict:
-    """Copy tracked pools + their snaps/tokinfo/candles into a fresh DB, then gzip it.
+    """Copy all pools (+ discovery snapshots) and tracked pools' snaps/tokinfo/candles into a fresh DB, then gzip it.
     `cutoff` freezes the dataset: only pools created at or before it are kept."""
     out = Path(dst)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -20,13 +20,17 @@ def export(src: str, dst: str, cutoff: int | None = None) -> dict:
     con = sqlite3.connect(out)
     con.executescript(SCHEMA)
     con.execute("ATTACH DATABASE ? AS s", (src,))
-    where = "tracked=1" + (f" AND created_at <= {int(cutoff)}" if cutoff else "")
+    # every pool seen (with its discovery snapshot) so cohort counts and graduation links rebuild exactly;
+    # follow-up snapshots, token facts and candles for tracked pools
+    where = "1=1" + (f" AND created_at <= {int(cutoff)}" if cutoff else "")
+    upto = f" AND ts <= {int(cutoff)}" if cutoff else ""     # nothing observed after the freeze
     con.execute(f"INSERT INTO pools SELECT * FROM s.pools WHERE {where}")
-    for t in ("snaps", "tokinfo"):
-        key = "pool_id"
-        con.execute(f"INSERT INTO {t} SELECT * FROM s.{t} WHERE {key} IN (SELECT id FROM pools)")
-    con.execute("INSERT INTO ohlcv SELECT * FROM s.ohlcv WHERE pool_id IN (SELECT id FROM pools)")
-    con.execute("INSERT INTO meta SELECT * FROM s.meta WHERE k='source'")
+    con.execute("""INSERT INTO snaps SELECT * FROM s.snaps WHERE pool_id IN (SELECT id FROM pools)
+                   AND (mark='disc' OR pool_id IN (SELECT id FROM pools WHERE tracked=1))""" + upto)
+    con.execute("INSERT INTO tokinfo SELECT * FROM s.tokinfo WHERE pool_id IN (SELECT id FROM pools WHERE tracked=1)" + upto)
+    con.execute("INSERT INTO ohlcv SELECT * FROM s.ohlcv WHERE pool_id IN (SELECT id FROM pools WHERE tracked=1)"
+                + (f" AND ts + 900 <= {int(cutoff)}" if cutoff else ""))
+    con.execute("INSERT INTO meta SELECT * FROM s.meta WHERE k='source' OR k LIKE 'gap:%' OR k LIKE 'outage:%'")
     con.commit()
     stats = {t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("pools", "snaps", "tokinfo", "ohlcv")}
     con.execute("VACUUM")

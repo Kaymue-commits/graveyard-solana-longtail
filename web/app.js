@@ -1,4 +1,6 @@
-import { checkWallet, checkToken, isAddress, phantomAddress } from "./wallet.js";
+import { checkWallet, checkToken, isAddress, phantomAddress, gt } from "./wallet.js";
+import { liveFeatures, score, bucketFor } from "./risk.js";
+import { buyCostFrac, sellCostFrac, feeFor } from "./exitcost.js";
 
 const $ = (s) => document.querySelector(s);
 const pct = (x, d = 1) => (x == null ? "n/a" : `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`);
@@ -44,40 +46,127 @@ async function main() {
     $("#kpis").innerHTML = `<div class="card empty">No results file yet (${esc(e.message)}). Run <code>python -m longtail.report</code> and reload.</div>`;
     return;
   }
-  renderHeader(R); renderCohort(R); renderLab(R); renderLies(R); renderMethod(R);
+  window.__R = R; renderHeader(R); renderCohort(R); renderRisk(R); renderLab(R); renderLies(R); renderMethod(R);
 }
 
 function renderHeader(R) {
   const c = R.cohort, ix = Object.fromEntries(R.cols.map((k, i) => [k, i]));
   const s24 = c.survival.find((s) => s.mark === "24h");
+  const st = (R.signals || {})["1h_6h"] || {};
+  const sv = st.survivorship && st.survivorship["100"];
+  const top = st.buckets_oos && st.buckets_oos[st.buckets_oos.length - 1];
   const k = [
-    [c.pools_seen.toLocaleString(), "pools recorded at launch"],
-    [R.pools_with_candles.toLocaleString(), "pools replayed with candles"],
-    [s24 ? `${s24.drained_pct.toFixed(0)}%` : "n/a", "of $3k+ launches drained within 24h"],
-    [R.survivor_bias.avg_gap != null ? pct(R.survivor_bias.avg_gap, 0) : "n/a", "avg return gap, survivors-only vs everyone"],
-    [R.grid.length.toLocaleString(), "strategy settings replayed"],
+    [c.pools_seen.toLocaleString(), "pools recorded at launch, rugs included"],
+    [s24 ? `${s24.drained_pct.toFixed(0)}%` : "n/a", `of $3k+ launches drained within 24h (another ${s24 ? s24.migrated_pct.toFixed(0) : "?"}% graduated, not rugged)`],
+    [st.auc_oos != null ? st.auc_oos.toFixed(2) : "n/a", `out-of-sample AUC of the 1h rug-risk score (n=${st.n_oos ?? 0})`],
+    [top ? `${top.drained_pct.toFixed(0)}%` : "n/a", "of the riskiest fifth drained within 6h, out of sample"],
+    [sv && sv.gap != null ? pct(sv.gap, 0) : "n/a", "per trade: how much a survivors-only backtest flatters the same 1h-to-6h trades"],
   ];
   $("#kpis").innerHTML = k.map(([b, t]) => `<div class="kpi"><b>${b}</b><span>${t}</span></div>`).join("");
-  $("#provenance").textContent = `Launches from ${day(c.first_created)} to ${day(c.last_created)} (UTC) · data source: ${R.source} · collector gaps (ticks that may have missed pools): ${R.collector_gaps ?? 0} · built ${new Date(R.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  $("#provenance").textContent = `Launches from ${day(c.first_created)} to ${day(c.last_created)} (UTC) · data source: ${R.source} · collector gaps (ticks that may have missed pools): ${R.collector_gaps ?? 0}${(R.outages || []).length ? ` · outages: ${R.outages.map((o) => esc(o.note)).join("; ")}` : ""} · built ${new Date(R.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
+const VENUE_SHORT = { "meteora-damm-v2": "DAMM v2", "meteora-dbc": "Meteora DBC", "raydium-launchlab": "LaunchLab", "raydium-clmm": "Ray CLMM", "pump-fun": "pump.fun", pumpswap: "PumpSwap" };
+const shortVenue = (v) => { const g = v.endsWith(" (graduation pool)"), b = v.replace(" (graduation pool)", ""); return (VENUE_SHORT[b] || b) + (g ? " (grad)" : ""); };
 function renderCohort(R) {
   const c = R.cohort;
   if (c.survival.length) {
-    bars($("#chart-survival"), c.survival.map((s) => ({ label: s.mark, sub: `n=${s.n}`, values: [s.held_pct, s.drained_pct] })),
-      { fmt: (v) => v.toFixed(0) + "%", colors: ["#7ee0b5", "#ff6b6b"], min: 0, max: 100 });
-    $("#chart-survival").insertAdjacentHTML("beforeend", `<div class="muted small">Green: liquidity still ≥50% of launch. Red: drained (&lt;10%) or gone.</div>`);
+    bars($("#chart-survival"), c.survival.map((s) => ({ label: s.mark, sub: `n=${s.n}`, values: [s.held_pct, s.drained_pct, s.migrated_pct ?? 0] })),
+      { fmt: (v) => v.toFixed(0) + "%", colors: ["#7ee0b5", "#ff6b6b", "#6ea8fe"], min: 0, max: 100 });
+    const s24 = c.survival.find((s) => s.mark === "24h");
+    $("#chart-survival").insertAdjacentHTML("beforeend", `<div class="muted small">Green: liquidity still ≥50% of launch. Red: drained (&lt;10%, nowhere to go). Blue: graduated to a new pool. ${s24 && s24.naive_drained_pct != null ? `Counting graduations as rugs would report ${s24.naive_drained_pct.toFixed(1)}% drained at 24h instead of ${s24.drained_pct.toFixed(1)}%.` : ""}</div>`);
+
   } else $("#chart-survival").innerHTML = `<div class="empty">Waiting for pools to reach their first follow-up snapshot.</div>`;
   const e = c.launch_reserve_hist.edges, labs = e.map((x, i) => (i === e.length - 1 ? `${x >= 1000 ? x / 1000 + "k" : x}+` : `${x >= 1000 ? x / 1000 + "k" : x}–${e[i + 1] >= 1000 ? e[i + 1] / 1000 + "k" : e[i + 1]}`));
   bars($("#chart-hist"), c.launch_reserve_hist.counts.map((n, i) => ({ label: labs[i], values: [n] })),
     { fmt: (v) => v.toLocaleString(), colors: ["#6ea8fe"], min: 0 });
-  const rf = (c.risk_factors || []).filter((x) => x.n > 0);
-  if (rf.length) {
-    bars($("#chart-risk"), rf.map((x) => ({ label: x.label.replace("Top-10 holders own", "Top-10").replace(" authority", ""), sub: `n=${x.n}`, values: [x.drained_pct] })),
-      { w: 900, h: 230, fmt: (v) => v.toFixed(0) + "%", colors: ["#ff6b6b"], min: 0, max: 100 });
-  } else $("#chart-risk").innerHTML = `<div class="empty">Token facts are captured at ~1h of age; this fills in as pools age.</div>`;
+  const vs = c.venues || [];
+  if (vs.length) {
+    bars($("#chart-venue"), vs.map((x) => ({ label: shortVenue(x.venue), sub: `n=${x.n}`, values: [x.held_pct, x.drained_pct, x.migrated_pct] })),
+      { w: 1000, h: 240, fmt: (v) => v.toFixed(0) + "%", colors: ["#7ee0b5", "#ff6b6b", "#6ea8fe"], min: 0, max: 100 });
+  } else $("#chart-venue").innerHTML = `<div class="empty">Fills in as pools reach 6h.</div>`;
+  const rf = (c.risk_factors || []).find((x) => x.label === "Mint authority renounced");
+  const ra = (c.risk_factors || []).find((x) => x.label === "Mint authority still active");
+  if (rf) $("#tokfacts").textContent = `Token-program facts at ~1h (mint / freeze authority): ${rf.n} tokens with a 24h observation had mint authority renounced and ${ra ? ra.n : 0} still active, so on this cohort the classic "renounced?" check separates nothing; launchpads renounce by default.`;
   $("#dexmix").innerHTML = c.dex_mix.map(([d, n]) => `<span class="chip">${esc(d)} · ${n.toLocaleString()}</span>`).join("");
 }
+
+const STUDY_NAMES = { "1h_6h": "Enter at 1h, hold to 6h", "1h_24h": "Enter at 1h, hold to 24h", "1h_72h": "Enter at 1h, hold to 72h", "6h_24h": "Enter at 6h, hold to 24h", "6h_72h": "Enter at 6h, hold to 72h" };
+function renderRisk(R) {
+  const S = R.signals || {};
+  const keys = Object.keys(STUDY_NAMES).filter((k) => S[k] && S[k].n_oos);
+  if (!keys.length) { $("#risk-kpis").innerHTML = `<div class="empty">Not enough labelled pools yet.</div>`; return; }
+  $("#study-pick").innerHTML = keys.map((k) => `<option value="${k}">${STUDY_NAMES[k]} (n=${S[k].n.toLocaleString()})</option>`).join("");
+  const draw = () => {
+    const st = S[$("#study-pick").value];
+    const b = st.buckets_oos, top = b[b.length - 1], low = b.slice(0, 3);
+    const lowDr = low.reduce((a, x) => a + x.drained_pct * x.n, 0) / low.reduce((a, x) => a + x.n, 0);
+    $("#risk-kpis").innerHTML = [
+      [st.auc_oos.toFixed(3), `AUC out of sample (in sample ${st.auc_is.toFixed(3)})`],
+      [`${(st.base_rate_oos * 100).toFixed(1)}%`, `base rate: drained by ${st.target}, out of sample`],
+      [`${top.drained_pct.toFixed(0)}%`, `drained, riskiest fifth (n=${top.n})`],
+      [`${lowDr.toFixed(1)}%`, "drained, safest three fifths"],
+      [`${st.n_is.toLocaleString()} / ${st.n_oos.toLocaleString()}`, `pools fitted / judged (split ${day(st.split_ts)})`],
+    ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join("");
+    bars($("#chart-buckets"), b.map((x) => ({ label: `fifth ${x.bucket}`, sub: `n=${x.n}`, values: [x.held_pct, x.drained_pct, x.migrated_pct] })),
+      { fmt: (v) => v.toFixed(0) + "%", colors: ["#7ee0b5", "#ff6b6b", "#6ea8fe"], min: 0, max: 100 });
+    $("#chart-buckets").insertAdjacentHTML("beforeend", `<div class="muted small">Fifth 1 = lowest score. Cut-offs fixed on the in-sample part. Green held, red drained, blue graduated.</div>`);
+    bars($("#chart-bucket-ret"), b.map((x) => ({ label: `fifth ${x.bucket}`, values: [x.mean_ret_100] })), { fmt: (v) => pct(v, 0), colors: ["#6ea8fe"] });
+    const rows = [["all", "Take every $3k+ pool"], ["skip_riskiest_20", "Skip the riskiest 20%"], ["lowest_risk_20", "Only the safest 20%"], ["riskiest_20", "Only the riskiest 20%"]];
+    const cell = (x) => (x && x.n ? `<td class="${cls(x.mean)}">${pct(x.mean)}<br><span class="muted small">${pct(x.ci_lo, 0)} … ${pct(x.ci_hi, 0)} · n=${x.n}</span></td>` : "<td>n/a</td>");
+    $("#table-strat").innerHTML = `<table><tr><th>Filter at entry</th><th>$100 in-sample</th><th>$100 out-of-sample</th><th>$1,000 out-of-sample</th></tr>${rows.map(([k, l]) => `<tr><td>${l}</td>${cell(st.strategies["100_is"][k])}${cell(st.strategies["100_oos"][k])}${cell(st.strategies["1000_oos"][k])}</tr>`).join("")}</table>
+      <p class="muted small">Mean net return per trade with a 95% bootstrap interval. No filter here makes money after costs: the score tells you what to avoid, it is not a buy signal. At $1,000 the price impact on thin pools dominates, so "safest" (usually the thinnest, quietest pools) can lose more.</p>`;
+    const sv = st.survivorship["100"], sv1k = st.survivorship["1000"];
+    bars($("#chart-surv"), [{ label: "Everyone, $100", sub: `n=${sv.everyone.n}`, values: [sv.everyone.mean] }, { label: "Survivors only, $100", sub: `n=${sv.survivors_only.n}`, values: [sv.survivors_only.mean] },
+      { label: "Everyone, $1k", values: [sv1k.everyone.mean] }, { label: "Survivors only, $1k", values: [sv1k.survivors_only.mean] }], { fmt: (v) => pct(v, 1), colors: ["#6ea8fe"] });
+    $("#surv-note").textContent = `Same buy at ${st.entry}, same sell at ${st.target}, same costs. "Survivors only" keeps pools that still had $5,000+ liquidity at 72h (graduates judged by their new pool), which is what a screener of live pools shows you today. Only ${(sv.survivor_share * 100).toFixed(0)}% of pools with a 72h observation qualify. Gap: ${pct(sv.gap)} per trade at $100, ${pct(sv1k.gap)} at $1,000.`;
+    const f = (v) => (v == null ? "n/a" : v.toFixed(1) + "%");
+    $("#table-feats").innerHTML = `<table><tr><th>Fact at entry</th><th>Weight (std.)</th><th>IS low → high</th><th>OOS low → high</th></tr>${st.features.map((x) => {
+      const w = st.weights.find((y) => y.key === x.key);
+      return `<tr><td>${esc(x.label)}${x.key === "bonding_curve" || x.key === "graduated" ? " <span class='muted small'>(no → yes)</span>" : ""}</td><td>${w ? w.w_std.toFixed(2) : ""}</td><td>${f(x.is_low)} → ${f(x.is_high)}</td><td>${f(x.oos_low)} → ${f(x.oos_high)} <span class="muted small">n=${x.oos_n_low}/${x.oos_n_high}</span></td></tr>`;
+    }).join("")}</table>`;
+  };
+  $("#study-pick").addEventListener("change", draw);
+  draw();
+}
+
+// ---------- live pool check ----------
+async function runPool(addr) {
+  const o = $("#pool-out"), R = window.__R;
+  if (!isAddress(addr)) return (o.textContent = "That does not look like a Solana pool address.");
+  if (!R || !R.signals) return (o.textContent = "Results not loaded yet.");
+  try {
+    o.textContent = "Reading the pool from CoinGecko onchain API…";
+    const j = await gt(`/networks/solana/pools/${addr}`);
+    const d = j.data;
+    if (!d || !d.attributes) throw new Error("pool not found");
+    const a = d.attributes, rel = d.relationships || {};
+    const dex = rel.dex?.data?.id, mint = (rel.base_token?.data?.id || "").replace("solana_", "");
+    const created = Math.floor(Date.parse(a.pool_created_at) / 1000), ageH = (Date.now() / 1000 - created) / 3600;
+    const tx = (a.transactions || {}).h1 || {};
+    const pool = { dex, created, reserve: +a.reserve_in_usd || 0, fdv: +a.fdv_usd || 0, buys: tx.buys || 0, sells: tx.sells || 0, traders: tx.unique_traders || 0, vol_h1: +(a.volume_usd || {}).h1 || 0 };
+    if (pool.reserve < 3000) {
+      const f0 = feeFor(dex), rt0 = (s) => 1 - (1 - buyCostFrac(s, pool.reserve, f0)) * (1 - sellCostFrac(s, pool.reserve, f0));
+      return (o.innerHTML = `<div class="callout bad">Liquidity is ${usd(pool.reserve)} (${esc(dex || "?")}, age ${ageH.toFixed(1)}h). That is below the $3,000 floor the score was fitted on${pool.reserve < 300 ? ", and it looks drained" : ""}. A round trip would cost ${pct0(rt0(100), 1)} at $100. Not scored.</div>`);
+    }
+    o.textContent = "Checking other pools of the same mint (graduation)…";
+    const tp = mint ? await gt(`/networks/solana/tokens/${mint}/pools`) : { data: [] };
+    const sib = (tp.data || []).filter((p) => p.attributes?.address !== addr).map((p) => ({ dex: p.relationships?.dex?.data?.id, created: Math.floor(Date.parse(p.attributes.pool_created_at) / 1000) }));
+    const studyKey = ageH < 3.5 ? "1h_6h_live" : "6h_24h_live";
+    const st = R.signals[studyKey];
+    const x = liveFeatures(pool, sib), r = score(st.model, x), bk = bucketFor(st.buckets_oos, r);
+    const fee = feeFor(dex), rt = (s) => 1 - (1 - buyCostFrac(s, pool.reserve, fee)) * (1 - sellCostFrac(s, pool.reserve, fee));
+    o.innerHTML = `<div class="stats">
+        <div class="stat"><b>${(r * 100).toFixed(1)}%</b><span>model probability the pool is drained by ${st.target} (${STUDY_NAMES[studyKey.replace("_live", "")]})</span></div>
+        <div class="stat"><b class="${bk.drained_pct > 20 ? "neg" : "pos"}">fifth ${bk.bucket} of 5</b><span>out of sample, ${bk.drained_pct.toFixed(0)}% of pools in this fifth drained (n=${bk.n})</span></div>
+        <div class="stat"><b>${usd(pool.reserve)}</b><span>liquidity · ${esc(dex || "?")} · age ${ageH.toFixed(1)}h${x.graduated ? " · graduated" : ""}</span></div>
+        <div class="stat"><b class="neg">${pct0(rt(100), 1)} / ${pct0(rt(1000), 1)}</b><span>round-trip cost now for $100 / $1,000</span></div></div>
+      <div class="riskbar"><i style="left:${Math.min(99, r * 100)}%"></i></div>
+      ${ageH > 12 || ageH < 0.5 ? `<div class="callout">This pool is ${ageH.toFixed(1)}h old; the model was fitted at 1h and 6h of age, so read the score loosely.</div>` : ""}
+      <p class="muted small">Live data: CoinGecko API / GeckoTerminal. Model: logistic, ${st.model.keys.length} live features, out-of-sample AUC ${st.auc_oos.toFixed(2)}. A score is a base rate from past launches, not a verdict on this token. Read only, nothing is signed.</p>`;
+  } catch (e) { o.textContent = "Could not score: " + e.message; }
+}
+$("#pool-form").addEventListener("submit", (e) => { e.preventDefault(); runPool($("#pooladdr").value.trim()); });
 
 function renderLab(R) {
   const names = { entry_age_h: ["Enter at pool age", (v) => `${v}h after launch`], min_reserve: ["Minimum liquidity", (v) => `$${v.toLocaleString()}`],
@@ -143,6 +232,8 @@ function renderMethod(R) {
       <li><b>Universe.</b> A collector polls the CoinGecko onchain <code>new_pools</code> endpoint for Solana every 4 minutes and stores every pool the moment it appears. Pools with ≥$3,000 launch liquidity (plus a fixed 3% hash-sample of smaller ones) are followed with liquidity snapshots at 1, 3, 6, 12, 24, 48, 72 and 168 hours.</li>
       <li><b>No look-ahead.</b> Entry rules only see the snapshot and candles available at that age. A pool joins a test once its whole holding window has passed, a rule based on time, never on outcome.</li>
       <li><b>Costs on both legs.</b> Pool fee by venue (${Object.entries(a.dex_fee).map(([k, v]) => `${k} ${(v * 100).toFixed(2)}%`).join(", ")}; others ${(a.default_fee * 100).toFixed(2)}%), ${esc(a.impact)}, network fee $${a.network_fee_usd}. Exit uses the <em>lower</em> of the liquidity snapshots before and after the exit.</li>
+      <li><b>Graduation is not a rug.</b> A bonding-curve pool (pump.fun, Meteora DBC, LaunchLab, bags, ...) ends at ~0 liquidity both when the token dies and when it graduates to an AMM pool. A curve pool counts as graduated when a later pool for the same mint opens on that launchpad's migration venue at least a minute later. In every replay a graduated position is sold in the new pool at its first observation, against that pool's liquidity and fee.</li>
+      <li><b>Rug-risk score.</b> Plain L2 logistic regression on standardised facts from the entry snapshot, fitted on the first 60% of launches by time; AUC, fifths and returns are reported on the last 40%. Fifth cut-offs are fixed in sample.</li>
       <li><b>Stops.</b> Inside one 15-minute candle the stop is assumed to hit before the take-profit, and a gap through the stop fills at the open.</li>
       <li><b>Survivor view.</b> ${esc(R.survivor_rule)}. That is the hindsight filter a screener of "pools that still exist" applies.</li>
       <li><b>Out-of-sample.</b> First ${R.split.fraction_in_sample * 100}% of launches by time are in-sample, the rest out-of-sample.</li>

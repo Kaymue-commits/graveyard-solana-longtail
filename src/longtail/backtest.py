@@ -32,6 +32,7 @@ class PoolData:
     snaps: dict            # mark -> dict(age_s, missing, reserve_usd, vol_h1, ...)
     candles: list          # [(ts, o, h, l, c, v)] oldest first
     info: dict | None = None   # point-in-time token facts (authorities, holder concentration)
+    succ: dict | None = None   # graduation target: first later pool for the same mint (ts, created, price, reserve, dex)
     _ts: list = field(default_factory=list, repr=False)
 
     def __post_init__(self):
@@ -65,17 +66,36 @@ def reserve_estimate(p: PoolData, t: int) -> float:
     return min(cands) if cands else 0.0
 
 
+# Bonding-curve launchpads: when the curve completes, liquidity moves to a new pool for the same
+# mint (pump.fun -> PumpSwap, Meteora DBC -> DAMM v2, LaunchLab -> Raydium). The old pool then shows
+# ~0 liquidity. That is a graduation, not a rug: holders keep a tradable token in the new pool.
+BONDING_CURVE_DEXES = {"pump-fun", "meteora-dbc", "raydium-launchlab", "bags-fm", "stonkfun", "moonshot", "boop-fun"}
+
+
+def migration_in(p: PoolData, t0: int, t1: int) -> dict | None:
+    """The graduation target if this bonding-curve pool migrated inside (t0, t1], else None."""
+    m = p.succ
+    if not m or p.dex not in BONDING_CURVE_DEXES or not m.get("price"):
+        return None
+    return m if t0 < m["created"] <= t1 else None
+
+
 def simulate_path(p: PoolData, entry_age_h: int, hold_h: int, tp: float | None, sl: float | None):
-    """Gross path result for one pool: (entry_price, exit_price, exit_ts, reason) or None."""
+    """Gross path result for one pool: (entry_price, exit_price, exit_ts, reason) or None.
+    If the pool graduates during the hold, the position is sold at the first observation of the
+    new pool ("migrated"); stops and take-profits apply until then."""
     t_e = p.created + entry_age_h * HOUR
     t_x = t_e + hold_h * HOUR
     pe, i0 = last_close_at(p, t_e)
     if pe is None or pe <= 0:
         return None
+    mig = migration_in(p, t_e, t_x)
     tp_lvl = pe * (1 + tp) if tp is not None else None
     sl_lvl = pe * (1 - sl) if sl is not None else None
     for c in p.candles[i0 + 1:]:
         ts, o, h, l, cl, _ = c
+        if mig and ts + CANDLE_S > mig["created"]:
+            break
         if ts + CANDLE_S > t_x:
             break
         if sl_lvl is not None and o <= sl_lvl:
@@ -86,17 +106,22 @@ def simulate_path(p: PoolData, entry_age_h: int, hold_h: int, tp: float | None, 
             return pe, o, ts, "tp"
         if tp_lvl is not None and h >= tp_lvl:
             return pe, tp_lvl, ts, "tp"
+    if mig:
+        return pe, mig["price"], max(mig["ts"], mig["created"]), "migrated"
     px, _ = last_close_at(p, t_x)
     return pe, (px if px is not None else pe), t_x, "time"
 
 
 def trade_return(p: PoolData, path, size_usd: float, entry_reserve: float) -> float:
     """Net return on `size_usd` after costs on both legs."""
-    pe, px, tx, _ = path
+    pe, px, tx, reason = path
     fee = fee_for(p.dex)
     bc = buy_cost_frac(size_usd, entry_reserve, fee)
     value_mid = size_usd * (1 - bc) * (px / pe)
-    sc = sell_cost_frac(max(value_mid, 1e-9), reserve_estimate(p, tx), fee)
+    if reason == "migrated":   # sold in the new pool, against its liquidity and fee
+        sc = sell_cost_frac(max(value_mid, 1e-9), p.succ.get("reserve") or 0.0, fee_for(p.succ.get("dex")))
+    else:
+        sc = sell_cost_frac(max(value_mid, 1e-9), reserve_estimate(p, tx), fee)
     return value_mid * (1 - sc) / size_usd - 1.0
 
 
@@ -197,6 +222,7 @@ def summarize(trades: list[dict], size_usd: float, seed: int = 7, ci: bool = Tru
         "pnl_usd": sum(r) * size_usd, "max_dd_usd": mdd,
         "stop_share": sum(1 for t in trades if t["reason"].startswith("sl")) / n,
         "tp_share": sum(1 for t in trades if t["reason"] == "tp") / n,
+        "mig_share": sum(1 for t in trades if t["reason"] == "migrated") / n,
     }
 
 

@@ -1,4 +1,4 @@
-# NEXT_STEPS (progress survives interruption). Updated 2026-12-09 10:06 Beijing
+# NEXT_STEPS (progress survives interruption). Updated 2026-12-12 01:10 Beijing (UTC+8)
 
 ## State
 - Repo: https://github.com/Kaymue-commits/graveyard-solana-longtail (public, main). Local: /workspace/quant-bounty/projects/longtail
@@ -31,6 +31,12 @@
   - Token info had the same oldest-first problem: 2988 records, only 115 captured at <=1.5h of age (usable for the 1h-entry safety check), backlog 8194. Fix: `token_infos` now takes freshest pools first and skips pools older than 24.5h (= latest entry age 24h + INFO_LAG_S 30 min). Restarted 10:06. New records 10:06-10:10: 6, all at age 1.07-1.11h.
   - At 10:10: pools 63726, tracked 11387, snaps 106479, token infos 2994. Snaps in their own window: 24h 119 of 509, 48h 121 of 121, 72h 120 of 120.
   - Tests: 39 py pass + node exitcost tests pass.
+
+- 2026-12-12 00:39 Beijing: host had been replaced; ltcollect + ltcandles were dead since 12-11 08:35 (last log lines). Restarted both (same commands). Outage recorded in meta `outage:1796949311` and shown on the dashboard / README. Pools created 12-11 08:35 to 12-12 00:39 are missing.
+  - ohlcv_fetch: tradable pools (in-window 1h/6h/24h snapshot >= $3k) are fetched first (order only). At 00:41 only 157 of 2,195 tradable pools aged >=96h had candles.
+  - NEW: outcomes.py (graduation vs rug; curve pools sold in graduation pool), signals.py (rug-risk score, snapshot study, survivorship on same trades), live pool checker (web/risk.js), outcome-by-venue chart, export includes all pools + disc snaps and nothing after the cutoff, scripts/refresh_results.sh (freeze -> snapshot.db.gz, results.json, screenshots), scripts/readme_numbers.py (README numbers generated), publish_pages.sh no longer force-pushes.
+  - Freeze 1797008069 (2026-12-11 16:54 UTC): 80,455 pools, 14,346 tracked, 475 with candles; results.json rebuilt from the exported snapshot is byte-identical (checked).
+  - FINAL REFRESH (12-14/15 Beijing): `PW_DIR=/workspace/quant-bounty/pw-tools ./scripts/refresh_results.sh && ../../venv-lt/bin/python scripts/readme_numbers.py`, review numbers + screenshots, commit, push, `scripts/publish_pages.sh`. Then record demo.
 
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.

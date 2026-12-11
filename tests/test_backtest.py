@@ -124,3 +124,33 @@ def test_safety_rules_use_point_in_time_info_and_treat_unknown_as_untradable():
     p.info = info(age=3 * H); assert not entry_ok(p, st)[0]   # captured after the entry time: look-ahead
     p.info = info(top10=45.0)
     assert entry_ok(p, st)[0] and not entry_ok(p, Strategy(entry_age_h=1, safety="renounced_top10"))[0]
+
+
+def test_graduation_is_sold_in_the_new_pool_not_counted_as_a_rug():
+    from longtail.backtest import trade_return
+    # pump.fun curve pool: liquidity goes to ~0 at 3h because the token graduated to PumpSwap at 2h
+    snaps = {"1h": snap(1, 20000), "3h": snap(3, 0.0), "6h": snap(6, 0.0)}
+    p = mk(flat(4) + flat(40, 2.0), snaps=snaps, dex="pump-fun")
+    p.succ = {"pool": "q", "ts": T0 + 2 * H + 60, "created": T0 + 2 * H, "price": 2.0, "reserve": 80000, "dex": "pumpswap"}
+    path = simulate_path(p, 1, 6, tp=None, sl=None)
+    assert path[3] == "migrated" and path[1] == 2.0
+    r = trade_return(p, path, 100, 20000)
+    assert r > 0.8                                   # doubled, minus costs in two pools
+    p.succ = None                                    # without graduation handling: drained, ~-100%
+    assert trade_return(p, simulate_path(p, 1, 6, None, None), 100, 20000) < -0.9
+
+
+def test_graduation_only_applies_to_bonding_curve_pools():
+    from longtail.backtest import migration_in
+    p = mk(flat(40), dex="pumpswap")
+    p.succ = {"pool": "q", "ts": T0 + 2 * H, "created": T0 + 2 * H, "price": 1.0, "reserve": 1, "dex": "meteora-damm-v2"}
+    assert migration_in(p, T0 + H, T0 + 7 * H) is None
+
+
+def test_classify_outcomes():
+    from longtail.outcomes import classify
+    s = {"created": 100, "ts": 110}
+    assert classify(10000, 0, 200, s) == "migrated"
+    assert classify(10000, 0, 50, s) == "drained"      # graduation after the snapshot does not count
+    assert classify(10000, 0, 200, None) == "drained"
+    assert classify(10000, 6000, 200, None) == "held"

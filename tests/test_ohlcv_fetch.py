@@ -34,3 +34,16 @@ def test_empty_candles_are_marked_and_not_refetched(tmp_path):
     fetch_pool(FakeClient([]), con, "solana_P", "P")
     assert con.execute("SELECT v FROM meta WHERE k='nocandle:solana_P'").fetchone()
     assert pending(con, 2 * 3600, now, 10) == []
+
+
+def test_tradable_pools_are_fetched_first(tmp_path):
+    now = int(time.time())
+    con = _db(tmp_path, now - 100 * 3600)          # older, never tradable
+    con.execute("INSERT INTO pools (id,address,created_at,first_seen,tracked) VALUES ('solana_T','T',?,?,1)",
+                (now - 99 * 3600, now - 99 * 3600))
+    con.execute("INSERT INTO snaps (pool_id,mark,ts,age_s,reserve_usd) VALUES ('solana_T','1h',?,3700,5000)",
+                (now - 98 * 3600,))
+    con.execute("INSERT INTO snaps (pool_id,mark,ts,age_s,reserve_usd) VALUES ('solana_P','1h',?,3700,500)",
+                (now - 99 * 3600,))
+    con.commit()
+    assert [r["id"] for r in pending(con, 96 * 3600, now, 10)] == ["solana_T", "solana_P"]

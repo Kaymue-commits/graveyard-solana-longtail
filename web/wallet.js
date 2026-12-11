@@ -38,7 +38,7 @@ export async function tokenBalances(owner) {
   return out;
 }
 
-async function gt(path) {
+export async function gt(path) {
   for (let k = 0; k < 4; k++) {
     const r = await fetch(GT + path, { headers: { accept: "application/json" } });
     if (r.status === 429) { await new Promise((s) => setTimeout(s, 2500 * (k + 1))); continue; }

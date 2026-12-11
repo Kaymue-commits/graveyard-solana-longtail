@@ -11,6 +11,7 @@ from pathlib import Path
 from .backtest import GRID, PoolData, Strategy, iter_grid, run_strategy, summarize
 from .collector import MARKS, mark_for_age, mark_windows
 from .costs import DEX_FEE, DEFAULT_FEE, NETWORK_FEE_USD
+from .outcomes import classify, successors
 from .store import connect, get_meta
 
 SURVIVOR_MARK, SURVIVOR_MIN_RESERVE = "72h", 5000.0
@@ -25,11 +26,12 @@ def load_pools(con) -> list[PoolData]:
     for r in con.execute("SELECT pool_id, ts,o,h,l,c,v FROM ohlcv WHERE tf='m15' ORDER BY pool_id, ts"):
         candles.setdefault(r["pool_id"], []).append((r["ts"], r["o"], r["h"], r["l"], r["c"], r["v"]))
     infos = {r["pool_id"]: dict(r) for r in con.execute("SELECT * FROM tokinfo")}
+    succ = successors(con)
     out = []
     for r in con.execute("SELECT id, created_at, dex FROM pools WHERE tracked=1"):
         if r["id"] in candles:
             out.append(PoolData(r["id"], r["created_at"], r["dex"], snaps.get(r["id"], {}), candles[r["id"]],
-                                infos.get(r["id"])))
+                                infos.get(r["id"]), succ.get(r["id"])))
     return sorted(out, key=lambda p: p.created)
 
 
@@ -49,12 +51,13 @@ def cohort_stats(con) -> dict:
     edges = [0, 100, 1000, 3000, 10000, 30000, 100000, 1e12]
     hist = [sum(1 for x in disc if lo <= x < hi) for lo, hi in zip(edges, edges[1:])]
     survival = []
+    succ = successors(con)
     win = {m: (a, b) for m, a, b in mark_windows()}
     for mark in MARKS:
         if mark == "disc":
             continue
         rows = con.execute(
-            """SELECT s.missing, s.reserve_usd, d.reserve_usd FROM snaps s
+            """SELECT s.missing, s.reserve_usd, d.reserve_usd, s.ts, s.pool_id FROM snaps s
                JOIN snaps d ON d.pool_id=s.pool_id AND d.mark='disc'
                JOIN pools p ON p.id=s.pool_id AND p.tracked=1
                WHERE s.mark=? AND s.age_s >= ? AND s.age_s < ? AND d.reserve_usd >= 3000""",
@@ -62,25 +65,51 @@ def cohort_stats(con) -> dict:
         if not rows:
             continue
         n = len(rows)
-        gone = sum(1 for r in rows if r[0] or (r[1] or 0) < 0.1 * r[2])
-        held = sum(1 for r in rows if not r[0] and (r[1] or 0) >= 0.5 * r[2])
-        survival.append({"mark": mark, "n": n, "drained_pct": 100 * gone / n, "held_pct": 100 * held / n})
+        cls = Counter(classify(r[2], None if r[0] else r[1], r[3], succ.get(r[4])) for r in rows)
+        survival.append({"mark": mark, "n": n, "drained_pct": 100 * cls["drained"] / n,
+                         "migrated_pct": 100 * cls["migrated"] / n, "held_pct": 100 * cls["held"] / n,
+                         "naive_drained_pct": 100 * (cls["drained"] + cls["migrated"]) / n})
     risk = risk_factors(con)
-    return {"risk_factors": risk, "pools_seen": n_all, "pools_tracked": n_tr, "first_created": first, "last_created": last,
+    venues = venue_stats(con, succ, win)
+    return {"risk_factors": risk, "venues": venues, "pools_seen": n_all, "pools_tracked": n_tr, "first_created": first, "last_created": last,
             "dex_mix": dex.most_common(8), "launch_reserve_hist": {"edges": edges[:-1], "counts": hist},
             "survival": survival}
+
+
+def venue_stats(con, succ: dict, win: dict, mark: str = "6h", min_n: int = 40) -> list[dict]:
+    """Outcome at `mark` for $3k+ launches by venue, with AMM pools split into graduation pools vs fresh listings."""
+    grads = {v["pool"] for v in succ.values()}
+    rows = con.execute(
+        """SELECT p.id, p.dex, s.missing, s.reserve_usd, d.reserve_usd, s.ts FROM snaps s
+           JOIN snaps d ON d.pool_id=s.pool_id AND d.mark='disc'
+           JOIN pools p ON p.id=s.pool_id AND p.tracked=1
+           WHERE s.mark=? AND s.age_s >= ? AND s.age_s < ? AND d.reserve_usd >= 3000""",
+        (mark, win[mark][0], win[mark][1])).fetchall()
+    groups: dict = {}
+    for pid, dex, miss, res, r0, ts in rows:
+        key = (dex or "?") + (" (graduation pool)" if pid in grads else "")
+        groups.setdefault(key, Counter())[classify(r0, None if miss else res, ts, succ.get(pid))] += 1
+    out = []
+    for k, c in groups.items():
+        n = sum(c.values())
+        if n >= min_n:
+            out.append({"venue": k, "n": n, "drained_pct": 100 * c["drained"] / n, "migrated_pct": 100 * c["migrated"] / n,
+                        "held_pct": 100 * c["held"] / n})
+    return sorted(out, key=lambda x: -x["drained_pct"])
 
 
 def risk_factors(con) -> list[dict]:
     """Share of $3k+ launches drained by 24h, split by facts known at ~1h of age."""
     rows = con.execute(
-        """SELECT i.mint_authority, i.freeze_authority, i.top10_pct, s.missing, s.reserve_usd, d.reserve_usd
+        """SELECT i.mint_authority, i.freeze_authority, i.top10_pct, s.missing, s.reserve_usd, d.reserve_usd, s.ts, i.pool_id
            FROM tokinfo i JOIN snaps s ON s.pool_id=i.pool_id AND s.mark='24h'
            JOIN snaps d ON d.pool_id=i.pool_id AND d.mark='disc'
            WHERE i.found=1 AND d.reserve_usd >= 3000
              AND s.age_s >= 86400 AND s.age_s < 172800""").fetchall()
+    succ = successors(con)
+
     def drained(r):
-        return bool(r[3]) or (r[4] or 0) < 0.1 * r[5]
+        return classify(r[5], None if r[3] else r[4], r[6], succ.get(r[7])) == "drained"
     groups = {
         "Mint authority still active": lambda r: r[0] == "yes",
         "Mint authority renounced": lambda r: r[0] == "no",
@@ -144,6 +173,17 @@ def best_in_sample(rows: list[list], top: int = 15, min_n: int = 30) -> dict:
             "tested": len(rows)}
 
 
+def signal_studies(con) -> dict:
+    from .signals import LIVE_FEATURES, load_panel, study
+    out = {}
+    for entry, targets in (("1h", ("6h", "24h", "72h")), ("6h", ("24h", "72h"))):
+        panel = load_panel(con, entry)
+        for t in targets:
+            out[f"{entry}_{t}"] = study(con, entry, t, panel=panel)
+        out[f"{entry}_{targets[0]}_live"] = study(con, entry, targets[0], keys=LIVE_FEATURES, panel=panel)
+    return out
+
+
 def build(db_path: str, now: int | None = None, grid: dict = GRID) -> dict:
     con = connect(db_path)
     now = now or int(time.time())
@@ -160,7 +200,8 @@ def build(db_path: str, now: int | None = None, grid: dict = GRID) -> dict:
         "split": {"fraction_in_sample": SPLIT},
         "assumptions": {"dex_fee": DEX_FEE, "default_fee": DEFAULT_FEE, "network_fee_usd": NETWORK_FEE_USD,
                         "impact": "constant product on TVL: buy S/Q, sell S/(Q+S), Q = TVL/2"},
-        "cohort": cohort_stats(con), "cols": COLS, "grid": rows,
+        "outages": [{"from": int(r[0].split(":")[1]), "note": r[1]} for r in con.execute("SELECT k, v FROM meta WHERE k LIKE 'outage:%'")],
+        "cohort": cohort_stats(con), "signals": signal_studies(con), "cols": COLS, "grid": rows,
         "best_in_sample": best_in_sample(rows),
         "survivor_bias": {"avg_gap": statistics.mean(surv_gap) if surv_gap else None,
                           "median_gap": statistics.median(surv_gap) if surv_gap else None,

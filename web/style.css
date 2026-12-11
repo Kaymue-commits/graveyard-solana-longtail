@@ -49,3 +49,8 @@ svg text{fill:var(--muted);font-size:11px}svg .val{fill:var(--text)}
 .empty{padding:30px;text-align:center;color:var(--muted)}
 section{scroll-margin-top:64px}
 body.rec{padding-bottom:90px}
+.small-kpis .kpi b{font-size:21px}
+label.inline{display:flex;gap:10px;align-items:center;font-size:14px}
+label.inline select{max-width:420px}
+.riskbar{height:12px;border-radius:6px;background:linear-gradient(90deg,#7ee0b5,#f5c26b,#ff6b6b);position:relative;margin:10px 0 4px}
+.riskbar i{position:absolute;top:-4px;width:3px;height:20px;background:#fff;border-radius:2px}
