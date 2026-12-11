@@ -10,3 +10,4 @@ data/raw/
 logs/
 *.db-shm
 *.db-wal
+docs/demo/
