@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graveyard · backtests for Solana long-tail pools that count the dead</title>
+<meta name="description" content="Survivorship-bias-free backtester and wallet exit-liquidity check for newly launched Solana DEX pools. Data: CoinGecko API / GeckoTerminal.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="stone">&#9904;</span> Graveyard <small>Solana long-tail backtester</small></div>
+    <nav><a href="#cohort">Cohort</a><a href="#risk">Rug-risk score</a><a href="#lab">Strategy lab</a><a href="#lies">Leaderboard that lies</a><a href="#wallet">Wallet exit check</a><a href="#method">Method</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>Most backtests on new Solana tokens only look at the ones that lived.</h1>
+    <p class="lead">Graveyard records <b>every</b> pool at launch, rugs included, then replays rules with fees, price impact and drained liquidity on both legs. Paper results only. Nothing here trades.</p>
+    <div id="kpis" class="kpis"></div>
+    <p class="muted small" id="provenance"></p>
+  </section>
+
+  <section id="cohort">
+    <h2>1 &middot; The cohort: what happens to launch liquidity</h2>
+    <p class="muted">Pools with at least $3,000 liquidity at launch. "Drained" means liquidity fell below 10% of the launch level and did <b>not</b> move anywhere. "Graduated" means a bonding-curve pool emptied because the launchpad moved its liquidity into a new pool for the same mint (pump.fun &rarr; PumpSwap, Meteora DBC &rarr; DAMM v2): that is a success, and counting it as a rug is a common mistake. "Held" means at least 50% of launch liquidity is still there.</p>
+    <div class="grid2">
+      <div class="card"><h3>Liquidity after launch</h3><div id="chart-survival"></div></div>
+      <div class="card"><h3>Launch liquidity, all pools seen</h3><div id="chart-hist"></div></div>
+    </div>
+    <div class="card"><h3>Where the rugs are: outcome at 6h by venue ($3k+ launches)</h3><div id="chart-venue"></div><div class="muted small">A bonding curve cannot be pulled; an AMM pool opened directly by the deployer can. "Graduation pool" = the AMM pool a launchpad opened when the curve completed.</div><div id="tokfacts" class="muted small"></div></div>
+    <div class="card"><h3>Where pools launch</h3><div id="dexmix" class="chips"></div></div>
+  </section>
+
+  <section id="risk">
+    <h2>2 &middot; Rug-risk score at entry, judged out of sample</h2>
+    <p class="muted">Eight facts the collector knew at the entry snapshot (venue type, graduation, liquidity, its change since launch, price change since launch, buy share, unique traders, turnover, FDV/liquidity) feed a plain logistic model. It is fitted on the <b>first 60%</b> of launches and every number below is from the <b>last 40%</b>, which the model never saw. Returns are net of fees and price impact on both legs; graduated pools are sold in their new pool.</p>
+    <div class="card"><label class="inline">Study <select id="study-pick"></select></label><div id="risk-kpis" class="kpis small-kpis"></div></div>
+    <div class="grid2">
+      <div class="card"><h3>Out-of-sample outcome by risk fifth</h3><div id="chart-buckets"></div></div>
+      <div class="card"><h3>Out-of-sample net return per $100 by risk fifth</h3><div id="chart-bucket-ret"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Trade or skip? Same entry rule, three filters</h3><div id="table-strat" class="tablewrap"></div></div>
+      <div class="card"><h3>Survivorship bias, measured on the same trades</h3><div id="chart-surv"></div><div id="surv-note" class="muted small"></div></div>
+    </div>
+    <div class="card"><h3>Which single facts separate rugs (share drained, lowest vs highest fifth)</h3><div id="table-feats" class="tablewrap"></div></div>
+  </section>
+
+  <section id="lab">
+    <h2>3 &middot; Strategy lab (15-minute candles, stops and take-profits)</h2>
+    <p class="muted">Pick rules. Numbers come from replaying them on every eligible pool, net of fees and price impact. Every cell was pre-computed by <code>python -m longtail.report</code>.</p>
+    <div class="lab">
+      <form id="controls" class="card controls"></form>
+      <div id="result" class="card result"></div>
+    </div>
+  </section>
+
+  <section id="lies">
+    <h2>4 &middot; The leaderboard that lies</h2>
+    <p class="muted">Rank every strategy on the first 60% of launches, then look at what the same strategies did on the last 40%. Picking the winner from a big grid mostly selects luck.</p>
+    <div class="grid2">
+      <div class="card"><h3>Top in-sample strategies, out of sample</h3><div id="chart-oos"></div></div>
+      <div class="card"><h3>Top 15 by in-sample mean return</h3><div id="table-oos" class="tablewrap"></div></div>
+    </div>
+  </section>
+
+  <section id="wallet">
+    <h2>5 &middot; Before you buy, before you sell: live pool risk check and wallet exit check</h2>
+    <p class="muted">Paste a Solana address (or connect Phantom, read only). We read its token balances from a public Solana RPC and ask CoinGecko's onchain API for each token's best pool, then price what it would cost to sell the whole position now. No signing, no transactions.</p>
+    <div class="card">
+      <h3>Rug-risk check for a fresh pool</h3>
+      <form id="pool-form" class="walletform">
+        <input id="pooladdr" placeholder="Solana pool address (e.g. from a new-pairs screener)" spellcheck="false" autocomplete="off">
+        <button type="submit">Score this pool</button>
+      </form>
+      <div id="pool-out" class="walletout muted">Uses the live pool data from CoinGecko's onchain API and the model fitted above. Best for pools 1-12 hours old.</div>
+    </div>
+    <div class="card">
+      <h3>Wallet exit check</h3>
+      <form id="wallet-form" class="walletform">
+        <input id="addr" placeholder="Solana wallet address" spellcheck="false" autocomplete="off">
+        <button type="submit">Check exit liquidity</button>
+        <button type="button" id="phantom" class="ghost">Connect Phantom</button>
+      </form>
+      <form id="token-form" class="walletform" style="margin-top:10px">
+        <input id="mint" placeholder="…or a token mint address, to price an exit">
+        <input id="size" type="number" min="1" value="1000" style="flex:0 0 120px;min-width:100px" aria-label="Position size in USD">
+        <button type="submit" class="ghost">Price a $ exit</button>
+      </form>
+      <div id="wallet-out" class="walletout muted">Nothing checked yet.</div>
+    </div>
+  </section>
+
+  <section id="method">
+    <h2>Method and honest limits</h2>
+    <div class="card prose" id="method-body"></div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <div id="attrib">
+    Price and onchain data: <a href="https://www.coingecko.com/en/api?utm_source=graveyard&utm_medium=referral">Powered by CoinGecko API</a> &middot;
+    <a href="https://www.geckoterminal.com?utm_source=graveyard&utm_medium=referral">On-chain data provided by GeckoTerminal</a>.
+    Not financial advice. Backtests are not predictions; this tool places no orders.
+  </div>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
