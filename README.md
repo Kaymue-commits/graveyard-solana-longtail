@@ -24,25 +24,25 @@ Graveyard is a pre-trade risk tool for people who trade fresh Solana pools:
 ## Results on the real dataset
 
 <!-- NUMBERS:START -->
-Dataset frozen at **2026-12-11 16:54 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-11 16:52 UTC.
+Dataset frozen at **2026-12-12 01:46 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-12 01:44 UTC.
 
 | What | Number |
 |---|---|
-| New Solana pools recorded at launch (all, rugs included) | **80,455** |
-| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 14,346 |
-| Pools replayed with 15-minute candles (strategy lab) | 475 |
-| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.5%** of 3,534 |
-| ...that graduated instead (curve emptied into a new pool) | 6.1% |
-| Drained share if graduations are miscounted as rugs | 50.7% |
-| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.941** (in-sample 0.951; 1,992 fitted / 1,328 judged) |
-| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **50.4%** vs 0.5% (base rate 11.2%) |
-| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -18.9% (95% CI -20.8% to -16.8%, n=1,328) |
-| Same, skipping the riskiest 20% by the score | -10.8% (95% CI -12.0% to -9.6%, n=1,090) |
-| Same, only the riskiest 20% | -56.3% (95% CI -64.3% to -47.7%, n=238) |
-| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-19.4%** vs **+15.5%** per trade (gap +35.0%, n=887) |
-| Candle grid: average survivors-only minus full-cohort return | +15.0% over 972 settings |
-| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -7.6% vs -7.4% |
-| Collector gaps (ticks that may have missed pools) / outages | 57 / 1 (listed on the dashboard) |
+| New Solana pools recorded at launch (all, rugs included) | **87,807** |
+| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 15,384 |
+| Pools replayed with 15-minute candles (strategy lab) | 1,739 |
+| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.3%** of 3,872 |
+| ...that graduated instead (curve emptied into a new pool) | 5.6% |
+| Drained share if graduations are miscounted as rugs | 49.9% |
+| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.942** (in-sample 0.951; 2,050 fitted / 1,368 judged) |
+| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **52.6%** vs 0.5% (base rate 11.6%) |
+| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -19.4% (95% CI -21.3% to -17.6%, n=1,368) |
+| Same, skipping the riskiest 20% by the score | -10.9% (95% CI -11.9% to -9.8%, n=1,121) |
+| Same, only the riskiest 20% | -58.3% (95% CI -65.7% to -50.9%, n=247) |
+| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-22.6%** vs **+6.6%** per trade (gap +29.2%, n=1,736) |
+| Candle grid: average survivors-only minus full-cohort return | +0.4% over 2,052 settings |
+| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -1.8% vs -3.3% |
+| Collector gaps (ticks that may have missed pools) / outages | 63 / 1 (listed on the dashboard) |
 
 No rule in this table makes money after costs. The score is a pre-trade *avoid* signal, not a buy signal.
 <!-- NUMBERS:END -->
@@ -136,7 +136,7 @@ Data is attributed in the footer of the dashboard ("Powered by CoinGecko API", "
 * Graduation links are a rule (same mint, migration venue, opened at least 60 s later), not an onchain proof of the migration instruction.
 * The risk score is a base rate from past launches with the stated AUC, not a verdict on any token. The snapshot study
   buys at the entry snapshot price and sells at the exit snapshot price (no intrabar path; stops live in the candle lab).
-* Only 475 pools have candles so far (keyless candle fetching shares the rate limit), so the candle grid is thin; the
+* Only 1,739 pools have candles at this freeze (keyless candle fetching shares the rate limit), so the candle grid is thinner than the snapshot study; the
   snapshot study (thousands of pools) carries the main conclusions.
 * Backtests are not predictions and this is not financial advice.
 

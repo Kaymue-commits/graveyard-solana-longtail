@@ -38,6 +38,11 @@
   - Freeze 1797008069 (2026-12-11 16:54 UTC): 80,455 pools, 14,346 tracked, 475 with candles; results.json rebuilt from the exported snapshot is byte-identical (checked).
   - FINAL REFRESH (12-14/15 Beijing): `PW_DIR=/workspace/quant-bounty/pw-tools ./scripts/refresh_results.sh && ../../venv-lt/bin/python scripts/readme_numbers.py`, review numbers + screenshots, commit, push, `scripts/publish_pages.sh`. Then record demo.
 
+- 2026-12-12 09:50 Beijing (routine): ltcollect + ltcandles alive (collector 09:45: pools 87,734; candles fetching, intermittent 429). No COINGECKO_API_KEY.
+  - Freeze 1797040018 (2026-12-12 01:46 UTC) via refresh_results.sh: 87,807 pools, 15,384 tracked, 156,296 snaps, 4,123 token infos, 27,885 ohlcv rows, 1,739 pools with candles (from 475). snapshot.db.gz 27.3 MB. README numbers regenerated (readme_numbers.py); 5 screenshots retaken; README candle caveat + SUBMISSION_DRAFT field 4 updated (no Analyst key used, stated). 48 py + 3 node tests pass. Committed, pushed, publish_pages.sh run.
+  - Notable shift vs 12-11 freeze: candle-grid survivors-minus-cohort gap +15.0% -> +0.4% (2,052 settings); snapshot survivorship gap 35.0 -> 29.2 pts (n 887 -> 1,736). Main conclusions unchanged.
+  - Still open: demo video (record_demo.mjs) + upload by Jin; X handle (field 6) from Jin; optional re-freeze 12-14/15 when more candles have arrived. Do NOT submit.
+
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.
 
