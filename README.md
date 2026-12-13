@@ -24,25 +24,26 @@ Graveyard is a pre-trade risk tool for people who trade fresh Solana pools:
 ## Results on the real dataset
 
 <!-- NUMBERS:START -->
-Dataset frozen at **2026-12-12 01:46 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-12 01:44 UTC.
+Dataset frozen at **2026-12-13 01:51 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-13 01:49 UTC.
 
 | What | Number |
 |---|---|
-| New Solana pools recorded at launch (all, rugs included) | **87,807** |
-| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 15,384 |
-| Pools replayed with 15-minute candles (strategy lab) | 1,739 |
-| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.3%** of 3,872 |
-| ...that graduated instead (curve emptied into a new pool) | 5.6% |
-| Drained share if graduations are miscounted as rugs | 49.9% |
-| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.942** (in-sample 0.951; 2,050 fitted / 1,368 judged) |
-| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **52.6%** vs 0.5% (base rate 11.6%) |
-| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -19.4% (95% CI -21.3% to -17.6%, n=1,368) |
-| Same, skipping the riskiest 20% by the score | -10.9% (95% CI -11.9% to -9.8%, n=1,121) |
-| Same, only the riskiest 20% | -58.3% (95% CI -65.7% to -50.9%, n=247) |
-| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-22.6%** vs **+6.6%** per trade (gap +29.2%, n=1,736) |
-| Candle grid: average survivors-only minus full-cohort return | +0.4% over 2,052 settings |
-| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -1.8% vs -3.3% |
-| Collector gaps (ticks that may have missed pools) / outages | 63 / 1 (listed on the dashboard) |
+| New Solana pools recorded at launch (all, rugs included) | **108,858** |
+| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 18,747 |
+| Pools replayed with 15-minute candles (strategy lab) | 4,866 |
+| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.0%** of 4,603 |
+| ...that graduated instead (curve emptied into a new pool) | 4.9% |
+| Drained share if graduations are miscounted as rugs | 48.9% |
+| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.953** (in-sample 0.957; 2,297 fitted / 1,532 judged) |
+| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **46.9%** vs 0.4% (base rate 10.2%) |
+| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -16.6% (95% CI -18.5% to -14.5%, n=1,532) |
+| Same, skipping the riskiest 20% by the score | -9.1% (95% CI -10.5% to -7.5%, n=1,255) |
+| Same, only the riskiest 20% | -50.2% (95% CI -57.7% to -43.1%, n=277) |
+| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-23.5%** vs **+0.2%** per trade (gap +23.7%, n=3,498) |
+| Candle grid: average survivors-only minus full-cohort return | +15.4% over 2,916 settings |
+| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -1.6% vs -7.6% |
+| Pools excluded for impossible price prints (price > 100x while liquidity < 3x, or a candle > 100x above a snapshot within 1h; GeckoTerminal data errors) | 615 |
+| Collector gaps (ticks that may have missed pools) / outages | 73 / 1 (listed on the dashboard) |
 
 No rule in this table makes money after costs. The score is a pre-trade *avoid* signal, not a buy signal.
 <!-- NUMBERS:END -->
@@ -136,8 +137,12 @@ Data is attributed in the footer of the dashboard ("Powered by CoinGecko API", "
 * Graduation links are a rule (same mint, migration venue, opened at least 60 s later), not an onchain proof of the migration instruction.
 * The risk score is a base rate from past launches with the stated AUC, not a verdict on any token. The snapshot study
   buys at the entry snapshot price and sells at the exit snapshot price (no intrabar path; stops live in the candle lab).
-* Only 1,739 pools have candles at this freeze (keyless candle fetching shares the rate limit), so the candle grid is thinner than the snapshot study; the
+* Only 4,866 pools have usable candles at this freeze (keyless candle fetching shares the rate limit), so the candle grid is thinner than the snapshot study; the
   snapshot study (thousands of pools) carries the main conclusions.
+* GeckoTerminal sometimes prints impossible prices (e.g. 0.0000865 USD, then 4.15 USD at a later snapshot, with liquidity and FDV unchanged).
+  Before this was screened, a few such pools turned single $100 trades into up to +77,050% and pushed every mean positive. Pools whose price
+  moves > 100x while liquidity moves < 3x (or whose 15m close is > 100x above a snapshot taken within 1h) are now excluded from all
+  price-based studies (615 pools at this freeze, src/longtail/quality.py). Drops are never screened out, because a 100x drop is what a rug looks like.
 * Backtests are not predictions and this is not financial advice.
 
 ## Layout

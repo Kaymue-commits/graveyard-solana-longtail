@@ -39,6 +39,7 @@ lines = [
     f'| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **{pc(b["survivorship"]["100"]["everyone"]["mean"])}** vs **{pc(b["survivorship"]["100"]["survivors_only"]["mean"])}** per trade (gap {pc(b["survivorship"]["100"]["gap"])}, n={b["survivorship"]["100"]["everyone"]["n"]:,}) |',
     f'| Candle grid: average survivors-only minus full-cohort return | {pc(R["survivor_bias"]["avg_gap"])} over {R["survivor_bias"]["strategies_compared"]:,} settings |',
     f'| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | {pc(R["best_in_sample"]["avg_is"])} vs {pc(R["best_in_sample"]["avg_oos"])} |',
+    f'| Pools excluded for impossible price prints (price > 100x while liquidity < 3x, or a candle > 100x above a snapshot within 1h; GeckoTerminal data errors) | {R.get("data_quality", {}).get("excluded_bad_price_pools", "n/a"):,} |',
     f'| Collector gaps (ticks that may have missed pools) / outages | {R["collector_gaps"]} / {len(R.get("outages") or [])} (listed on the dashboard) |',
     "",
     "No rule in this table makes money after costs. The score is a pre-trade *avoid* signal, not a buy signal.",

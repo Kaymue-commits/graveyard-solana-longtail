@@ -12,13 +12,15 @@ from .backtest import GRID, PoolData, Strategy, iter_grid, run_strategy, summari
 from .collector import MARKS, mark_for_age, mark_windows
 from .costs import DEX_FEE, DEFAULT_FEE, NETWORK_FEE_USD
 from .outcomes import classify, successors
+from .quality import RULE as QUALITY_RULE, bad_price_pools
 from .store import connect, get_meta
 
 SURVIVOR_MARK, SURVIVOR_MIN_RESERVE = "72h", 5000.0
 SPLIT = 0.6   # first 60% of launches (by time) = in-sample, last 40% = out-of-sample
 
 
-def load_pools(con) -> list[PoolData]:
+def load_pools(con, exclude: set[str] | None = None) -> list[PoolData]:
+    exclude = bad_price_pools(con) if exclude is None else exclude
     snaps: dict = {}
     for r in con.execute("SELECT * FROM snaps"):
         snaps.setdefault(r["pool_id"], {})[r["mark"]] = dict(r)
@@ -29,7 +31,7 @@ def load_pools(con) -> list[PoolData]:
     succ = successors(con)
     out = []
     for r in con.execute("SELECT id, created_at, dex FROM pools WHERE tracked=1"):
-        if r["id"] in candles:
+        if r["id"] in candles and r["id"] not in exclude:
             out.append(PoolData(r["id"], r["created_at"], r["dex"], snaps.get(r["id"], {}), candles[r["id"]],
                                 infos.get(r["id"]), succ.get(r["id"])))
     return sorted(out, key=lambda p: p.created)
@@ -173,11 +175,11 @@ def best_in_sample(rows: list[list], top: int = 15, min_n: int = 30) -> dict:
             "tested": len(rows)}
 
 
-def signal_studies(con) -> dict:
+def signal_studies(con, exclude: set[str] | None = None) -> dict:
     from .signals import LIVE_FEATURES, load_panel, study
     out = {}
     for entry, targets in (("1h", ("6h", "24h", "72h")), ("6h", ("24h", "72h"))):
-        panel = load_panel(con, entry)
+        panel = load_panel(con, entry, exclude)
         for t in targets:
             out[f"{entry}_{t}"] = study(con, entry, t, panel=panel)
         out[f"{entry}_{targets[0]}_live"] = study(con, entry, targets[0], keys=LIVE_FEATURES, panel=panel)
@@ -187,7 +189,8 @@ def signal_studies(con) -> dict:
 def build(db_path: str, now: int | None = None, grid: dict = GRID) -> dict:
     con = connect(db_path)
     now = now or int(time.time())
-    pools = load_pools(con)
+    bad = bad_price_pools(con)
+    pools = load_pools(con, bad)
     rows = run_grid(pools, now, grid)
     ix = {c: i for i, c in enumerate(COLS)}
     surv_gap = [(r[ix["mean_surv"]] - r[ix["mean"]]) for r in rows
@@ -195,13 +198,14 @@ def build(db_path: str, now: int | None = None, grid: dict = GRID) -> dict:
     return {
         "generated_at": now, "source": get_meta(con, "source", "unknown"),
         "collector_gaps": con.execute("SELECT count(*) FROM meta WHERE k LIKE 'gap:%'").fetchone()[0],
-        "pools_with_candles": len(pools), "survivors": sum(1 for p in pools if is_survivor(p)),
+        "pools_with_candles": len(pools),
+        "data_quality": {"excluded_bad_price_pools": len(bad), "rule": QUALITY_RULE}, "survivors": sum(1 for p in pools if is_survivor(p)),
         "survivor_rule": f"reserve at {SURVIVOR_MARK} >= ${SURVIVOR_MIN_RESERVE:,.0f}",
         "split": {"fraction_in_sample": SPLIT},
         "assumptions": {"dex_fee": DEX_FEE, "default_fee": DEFAULT_FEE, "network_fee_usd": NETWORK_FEE_USD,
                         "impact": "constant product on TVL: buy S/Q, sell S/(Q+S), Q = TVL/2"},
         "outages": [{"from": int(r[0].split(":")[1]), "note": r[1]} for r in con.execute("SELECT k, v FROM meta WHERE k LIKE 'outage:%'")],
-        "cohort": cohort_stats(con), "signals": signal_studies(con), "cols": COLS, "grid": rows,
+        "cohort": cohort_stats(con), "signals": signal_studies(con, bad), "cols": COLS, "grid": rows,
         "best_in_sample": best_in_sample(rows),
         "survivor_bias": {"avg_gap": statistics.mean(surv_gap) if surv_gap else None,
                           "median_gap": statistics.median(surv_gap) if surv_gap else None,

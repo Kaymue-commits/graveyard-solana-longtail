@@ -45,7 +45,10 @@ def _lg(x):
     return math.log(max(x, 1e-9))
 
 
-def load_panel(con, entry: str = "1h") -> list[dict]:
+def load_panel(con, entry: str = "1h", exclude: set[str] | None = None) -> list[dict]:
+    if exclude is None:
+        from .quality import bad_price_pools
+        exclude = bad_price_pools(con)
     snaps: dict = {}
     for r in con.execute("""SELECT s.* FROM snaps s JOIN pools p ON p.id=s.pool_id WHERE p.tracked=1"""):
         if r["mark"] == "disc" or mark_for_age(r["age_s"]) == r["mark"]:
@@ -54,6 +57,8 @@ def load_panel(con, entry: str = "1h") -> list[dict]:
     grads = {v["pool"]: v for v in succ.values()}
     out = []
     for r in con.execute("SELECT id, created_at, dex FROM pools WHERE tracked=1 ORDER BY created_at"):
+        if r["id"] in exclude:
+            continue
         s = snaps.get(r["id"], {})
         e, d = s.get(entry), s.get("disc")
         if not e or not d or e["missing"] or (e["reserve_usd"] or 0) < ENTRY_MIN_RESERVE or not e["price_usd"]:

@@ -1,4 +1,4 @@
-# NEXT_STEPS (progress survives interruption). Updated 2026-12-12 01:10 Beijing (UTC+8)
+# NEXT_STEPS (progress survives interruption). Updated 2026-12-13 10:15 Beijing (UTC+8)
 
 ## State
 - Repo: https://github.com/Kaymue-commits/graveyard-solana-longtail (public, main). Local: /workspace/quant-bounty/projects/longtail
@@ -42,6 +42,14 @@
   - Freeze 1797040018 (2026-12-12 01:46 UTC) via refresh_results.sh: 87,807 pools, 15,384 tracked, 156,296 snaps, 4,123 token infos, 27,885 ohlcv rows, 1,739 pools with candles (from 475). snapshot.db.gz 27.3 MB. README numbers regenerated (readme_numbers.py); 5 screenshots retaken; README candle caveat + SUBMISSION_DRAFT field 4 updated (no Analyst key used, stated). 48 py + 3 node tests pass. Committed, pushed, publish_pages.sh run.
   - Notable shift vs 12-11 freeze: candle-grid survivors-minus-cohort gap +15.0% -> +0.4% (2,052 settings); snapshot survivorship gap 35.0 -> 29.2 pts (n 887 -> 1,736). Main conclusions unchanged.
   - Still open: demo video (record_demo.mjs) + upload by Jin; X handle (field 6) from Jin; optional re-freeze 12-14/15 when more candles have arrived. Do NOT submit.
+
+- 2026-12-13 09:51 Beijing (routine): ltcollect + ltcandles alive (collector 09:50: pools 108,826, tracked 18,742; intermittent 429). No COINGECKO_API_KEY.
+  - Freeze 1797126689 (2026-12-13 01:51 UTC): 108,858 pools, 18,747 tracked, 196,508 snaps, 5,025 token infos, 65,389 ohlcv rows, 5,198 pools with candles. snapshot.db.gz 35.3 MB.
+  - BUG FOUND + FIXED: GeckoTerminal impossible price prints (e.g. QBTC pool GoE7...: 0.0000865 USD at 1h-44h, 4.15 USD at 72h, TVL ~$157k and FDV unchanged). Before the fix this freeze showed 1h->72h everyone mean +43.0% (survivors +177.8%) and top candle settings +2,700% mean with median -1.4%; top 5 trades +17,250% to +77,050%.
+    Fix: src/longtail/quality.py (price >100x while liquidity <3x between snapshots or consecutive candles; or 15m close >100x ABOVE a post-launch snapshot within 1h; drops never screened = rugs kept). Excluded from snapshot study + candle grid only: 615 of 18,747 tracked pools; candle pools 5,198 -> 4,866. results.json field data_quality; README row + honest-limits note; METHOD.md section. 54 py + 6 node tests pass.
+  - Final numbers (README, generated): AUC oos 0.953; drained by 6h riskiest fifth 46.9% vs 0.4%; buy all 1h->6h oos -16.6% (n=1,532); skip riskiest 20% -9.1%; survivorship 1h->72h -23.5% vs +0.2% (gap +23.7%, n=3,498); candle survivors gap +15.4% over 2,916 settings; leaderboard IS -1.6% vs OOS -7.6%.
+  - Screenshots retaken, SUBMISSION_DRAFT field 4 numbers updated (no Analyst key, stated). Committed, pushed, publish_pages.sh.
+  - Still open: demo video (record_demo.mjs) + upload by Jin; X handle (field 6) from Jin; optional re-freeze 12-14/15 (refresh_results.sh now applies the screen automatically via report). Do NOT submit.
 
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.

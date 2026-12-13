@@ -38,3 +38,14 @@ See README, "Honest limits".
 * Returns: buy at the entry snapshot price with buy cost on entry liquidity, sell at the target snapshot price with sell cost on that snapshot's liquidity (or in the graduation pool). Bootstrap 95% interval, 500 resamples, fixed seed.
 * Survivorship: survivors = pools with >= $5,000 liquidity at an in-window 72h snapshot (graduated pools judged by their graduation pool's liquidity at discovery). Compared on exactly the same trades as the full cohort.
 * The live checker uses a 7-feature variant (no launch-relative features, which a browser cannot see) fitted the same way; its out-of-sample AUC is shown next to every score.
+
+## Impossible price prints (added 2026-12-13)
+GeckoTerminal occasionally reports a pool price off by orders of magnitude while the pool's liquidity and FDV do not move
+(e.g. 0.0000865 USD at every snapshot from 1h to 44h of age, then 4.15 USD at 120h with TVL still ~$157k). In a constant-product pool the price moves with the square of
+the quote reserve, so a 100x move with < 3x liquidity change is not a trade. Rule (src/longtail/quality.py), per tracked pool:
+two snapshots with price ratio > 100x and liquidity ratio < 3x; or two consecutive 15m closes > 100x apart while the snapshots
+bracketing that moment differ < 3x in liquidity; or a 15m close > 100x *above* a post-launch snapshot price taken within 1h.
+Flagged pools are excluded from the snapshot study and the candle grid; liquidity-based stats (survival, drained, graduated)
+keep them. Only upward candle deviations are screened: a 100x drop is what a rug looks like, and dropping it would flatter results.
+At the 2026-12-13 01:51 UTC freeze this excluded 615 of 18,747 tracked pools. Without the screen, the five largest such trades returned
++17,250% to +77,050% each and flipped the mean of the 3,681-trade 1h->72h survivorship study from about -23% to +43%.
