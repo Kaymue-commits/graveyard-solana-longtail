@@ -24,26 +24,26 @@ Graveyard is a pre-trade risk tool for people who trade fresh Solana pools:
 ## Results on the real dataset
 
 <!-- NUMBERS:START -->
-Dataset frozen at **2026-12-13 01:51 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-13 01:49 UTC.
+Dataset frozen at **2026-12-14 01:52 UTC** (GeckoTerminal public API (keyless, CoinGecko-owned)). Launches recorded from 2026-12-05 23:38 UTC to 2026-12-14 01:50 UTC.
 
 | What | Number |
 |---|---|
-| New Solana pools recorded at launch (all, rugs included) | **108,858** |
-| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 18,747 |
-| Pools replayed with 15-minute candles (strategy lab) | 4,866 |
-| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.0%** of 4,603 |
-| ...that graduated instead (curve emptied into a new pool) | 4.9% |
-| Drained share if graduations are miscounted as rugs | 48.9% |
-| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.953** (in-sample 0.957; 2,297 fitted / 1,532 judged) |
-| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **46.9%** vs 0.4% (base rate 10.2%) |
-| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -16.6% (95% CI -18.5% to -14.5%, n=1,532) |
-| Same, skipping the riskiest 20% by the score | -9.1% (95% CI -10.5% to -7.5%, n=1,255) |
-| Same, only the riskiest 20% | -50.2% (95% CI -57.7% to -43.1%, n=277) |
-| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-23.5%** vs **+0.2%** per trade (gap +23.7%, n=3,498) |
-| Candle grid: average survivors-only minus full-cohort return | +15.4% over 2,916 settings |
-| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -1.6% vs -7.6% |
-| Pools excluded for impossible price prints (price > 100x while liquidity < 3x, or a candle > 100x above a snapshot within 1h; GeckoTerminal data errors) | 615 |
-| Collector gaps (ticks that may have missed pools) / outages | 73 / 1 (listed on the dashboard) |
+| New Solana pools recorded at launch (all, rugs included) | **119,536** |
+| Pools followed with liquidity snapshots (launch liquidity >= $3k, plus a 3% hash sample) | 20,573 |
+| Pools replayed with 15-minute candles (strategy lab) | 6,329 |
+| $3k+ launches drained within 24h (liquidity < 10% of launch, nowhere to go) | **44.4%** of 6,613 |
+| ...that graduated instead (curve emptied into a new pool) | 4.3% |
+| Drained share if graduations are miscounted as rugs | 48.7% |
+| Rug-risk score at 1h, AUC on unseen later launches (drained by 6h) | **0.946** (in-sample 0.958; 2,334 fitted / 1,556 judged) |
+| Drained by 6h, riskiest fifth vs safest three fifths (out of sample) | **47.1%** vs 0.5% (base rate 10.5%) |
+| Buy every $3k+ pool at 1h, sell at 6h, $100, out of sample | -16.8% (95% CI -18.7% to -15.0%, n=1,556) |
+| Same, skipping the riskiest 20% by the score | -9.4% (95% CI -10.8% to -7.8%, n=1,267) |
+| Same, only the riskiest 20% | -49.5% (95% CI -56.9% to -41.8%, n=289) |
+| Survivorship bias, 1h buy held to 72h, $100: everyone vs pools still listed at 72h | **-23.3%** vs **+0.2%** per trade (gap +23.5%, n=3,509) |
+| Candle grid: average survivors-only minus full-cohort return | +16.8% over 3,564 settings |
+| Leaderboard that lies: top-15 in-sample settings, in-sample vs out-of-sample mean | -1.8% vs -8.6% |
+| Pools excluded for impossible price prints (price > 100x while liquidity < 3x, or a candle > 100x above a snapshot within 1h; GeckoTerminal data errors) | 740 |
+| Collector gaps (ticks that may have missed pools) / outages | 81 / 1 (listed on the dashboard) |
 
 No rule in this table makes money after costs. The score is a pre-trade *avoid* signal, not a buy signal.
 <!-- NUMBERS:END -->

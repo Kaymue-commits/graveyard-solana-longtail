@@ -51,6 +51,9 @@
   - Screenshots retaken, SUBMISSION_DRAFT field 4 numbers updated (no Analyst key, stated). Committed, pushed, publish_pages.sh.
   - Still open: demo video (record_demo.mjs) + upload by Jin; X handle (field 6) from Jin; optional re-freeze 12-14/15 (refresh_results.sh now applies the screen automatically via report). Do NOT submit.
 
+- 2026-12-14 09:52 Beijing (routine): ltcollect + ltcandles alive (pools 119,5xx, 429s intermittent). No COINGECKO_API_KEY. FINAL re-freeze 1797213160 (2026-12-14 01:52 UTC): 119,536 pools, 20,573 tracked, 215,233 snaps, 5,362 token infos, 80,005 ohlcv rows, 6,329 pools with candles (740 excluded by price screen); snapshot.db.gz 39.2 MB. README numbers regenerated, 5 screenshots retaken, SUBMISSION_DRAFT field 4 numbers updated (no Analyst key stated). Key: AUC oos 0.946; riskiest fifth drained by 6h 47.1% vs 0.5%; buy-all 1h->6h oos -16.8% (n=1,556); survivorship -23.3% vs +0.2% (n=3,509). 54 py tests pass, secret scan clean. Committed, pushed, published.
+  - Still open: demo video (record_demo.mjs) + upload by Jin; X handle (field 6) from Jin. Do NOT submit. Deadline 12-16 07:59 Beijing.
+
 ## Done
 Collector (new_pools + pools/multi snapshots 1h..168h + token info at 1h), SQLite store, cost model (py+js parity), cohort backtester (point-in-time, both-leg costs, stops, OOS split, survivors-only twin), report builder, static dashboard (cohort, strategy lab, leaderboard-that-lies, wallet/token exit check), export snapshot, demo recorder script, README, docs/METHOD.md, docs/SUBMISSION_DRAFT.md.
 
